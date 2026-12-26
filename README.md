@@ -185,7 +185,7 @@ Before deploying the unique `videoId` index, stop the backend, back up the datab
 
 ## 🌐 Deployment
 
--   **Frontend**: Ready for deployment on services like Vercel.
+-   **Frontend**: Vite builds the static site to `frontend/dist`; the Vercel configuration publishes this output.
 -   **Backend**: Can be deployed on platforms like Vercel.
 -   **Database**: Utilizes a MongoDB Atlas Cluster for a scalable and reliable database solution.
 
