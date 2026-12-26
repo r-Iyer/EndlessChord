@@ -93,16 +93,16 @@ Endless Chord can be compiled into a native Android APK for a dedicated mobile e
 ### Build Steps
 
 1.  **Build the React App**
-    From the `frontend` directory, create a production build of the React application.
+    From the `frontend` directory, create a production build in `dist` (the Capacitor web directory).
     ```bash
     # Make sure you are in the 'frontend' directory
     npm run build
     ```
 
 2.  **Copy Assets to Native Project**
-    Use the Capacitor CLI to copy the web assets into your native Android project.
+    Use the Capacitor CLI to sync the web assets and native plugins into your Android project.
     ```bash
-    npx cap copy android
+    npx cap sync android
     ```
 
 3.  **Build the APK**

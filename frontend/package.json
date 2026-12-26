@@ -24,7 +24,8 @@
   "devDependencies": {
     "@capacitor/cli": "7.6.11",
     "autoprefixer": "^10.4.27",
-    "postcss-preset-env": "^10.1.6"
+    "postcss-preset-env": "^10.1.6",
+    "typescript": "^5.9.3"
   },
   "overrides": {
     "tar": "8.2.1"
