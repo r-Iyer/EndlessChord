@@ -9,6 +9,7 @@ const candidates = [
   { title: 'Deja-Vu', artist: 'Beyonce', videoId: 'different-video-id' },
   { title: 'Halo', artist: 'Beyonce', videoId: 'halo-video-id' },
   { title: 'Halo!', artist: 'Beyonce', videoId: 'halo-video-id' },
+  { title: 'Different Title', artist: 'Different Artist', videoId: 'already-played' },
   { title: 'New Song', artist: 'New Artist', videoId: 'excluded-video-id' },
   { title: '', artist: 'Unknown', videoId: 'invalid-video-id' },
 ];

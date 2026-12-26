@@ -1,6 +1,18 @@
 const mongoose = require('mongoose');
 const logger = require('../utils/loggerUtils');
 
+const youtubeMetadataSchema = new mongoose.Schema({
+  channelId: String,
+  channelTitle: String,
+  description: String,
+  publishedAt: Date,
+  categoryId: String,
+  tags: [String],
+  thumbnailUrl: String,
+  defaultLanguage: String,
+  defaultAudioLanguage: String,
+}, { _id: false });
+
 const songSchema = new mongoose.Schema({
   videoId:    String,
   title:      String,
@@ -8,6 +20,7 @@ const songSchema = new mongoose.Schema({
   composer:   String,
   album:      String,
   year:       String,
+  youtubeMetadata: youtubeMetadataSchema,
   genre:      [String],
   language:   [String],
   playCount:  { type: Number, default: 0 },

@@ -1,4 +1,4 @@
-const { GoogleGenAI } = require("@google/genai");
+const googleGenAI = require('@google/genai');
 const logger = require('../utils/loggerUtils');
 
 const AI_MODEL = 'gemini-3.5-flash-lite';
@@ -6,47 +6,86 @@ const AI_MODEL = 'gemini-3.5-flash-lite';
 /**
  * Fetch and parse AI recommendations with a single Gemini request.
  * @param {string} recommendationPrompt - Prompt to send to AI model
- * @param {string} channelName - Name of the channel (for logging)
+ * @param {string} requestLabel - Request context (for logging)
  * @returns {Promise<Array>} Parsed recommendations
  */
-const getAIRecommendationsGemini = async (recommendationPrompt, channelName) => {
+const getAIRecommendationsGemini = async (recommendationPrompt, requestLabel) => {
+  const suggestions = await getGeminiJson(recommendationPrompt, requestLabel);
+  if (!Array.isArray(suggestions)) {
+    throw invalidResponseError(requestLabel, 'Gemini response must be a JSON array');
+  }
+
+  logger.info(`[AI] Parsed suggestions: ${suggestions.length} items`);
+  return suggestions;
+};
+
+const getAISearchPlanGemini = async (searchPrompt, requestLabel) => {
+  const plan = await getGeminiJson(searchPrompt, requestLabel);
+  if (
+    !plan
+    || typeof plan !== 'object'
+    || Array.isArray(plan)
+    || !Array.isArray(plan.databaseSearchTerms)
+    || !Array.isArray(plan.songs)
+  ) {
+    throw invalidResponseError(
+      requestLabel,
+      'Gemini search response must contain databaseSearchTerms and songs arrays'
+    );
+  }
+
+  const databaseSearchTerms = plan.databaseSearchTerms
+    .filter((term) => typeof term === 'string' && term.trim())
+    .map((term) => term.trim());
+  logger.info(
+    `[AI] Parsed search plan: ${databaseSearchTerms.length} database terms, ${plan.songs.length} song candidates`
+  );
+
+  return { databaseSearchTerms, songs: plan.songs };
+};
+
+async function getGeminiJson(prompt, requestLabel) {
   if (!process.env.GOOGLE_GENAI_API_KEY) {
-    const error = new Error('Google Gemini API key is not configured');
+    const error = new Error('Google API key is not configured');
     error.statusCode = 500;
     throw error;
   }
 
-  logger.info(`[AI] Fetching suggestions for channel: ${channelName} using ${AI_MODEL}`);
+  logger.info(`[AI] Fetching suggestions for ${requestLabel} using ${AI_MODEL}`);
   let response;
   try {
-    const ai = new GoogleGenAI({ apiKey: process.env.GOOGLE_GENAI_API_KEY });
+    const ai = new googleGenAI.GoogleGenAI({ apiKey: process.env.GOOGLE_GENAI_API_KEY });
     response = await ai.models.generateContent({
       model: AI_MODEL,
-      contents: recommendationPrompt,
+      contents: prompt,
       config: { responseMimeType: 'application/json' },
     });
   } catch (cause) {
-    logger.error(`[AI] Gemini request failed for channel ${channelName}:`, cause?.message || cause);
+    const errorMessage = cause instanceof Error ? cause.message : String(cause);
+    logger.error(`[AI] Gemini request failed for ${requestLabel}: ${errorMessage}`);
     const error = new Error('Gemini recommendation request failed');
     error.statusCode = 502;
     throw error;
   }
 
   try {
-    const suggestions = JSON.parse(response.text);
-    if (!Array.isArray(suggestions)) {
-      throw new Error('Gemini response must be a JSON array');
-    }
-    logger.info(`[AI] Parsed suggestions: ${suggestions.length} items`);
-    return suggestions;
+    return JSON.parse(response.text);
   } catch (cause) {
-    logger.error(`[AI] Invalid JSON response for channel ${channelName}:`, cause);
+    logger.error(`[AI] Invalid JSON response for ${requestLabel}:`, cause);
     const error = new Error('Gemini returned an invalid recommendation response');
     error.statusCode = 502;
     throw error;
   }
-};
+}
+
+function invalidResponseError(requestLabel, message) {
+  logger.error(`[AI] Invalid response for ${requestLabel}: ${message}`);
+  const error = new Error('Gemini returned an invalid recommendation response');
+  error.statusCode = 502;
+  return error;
+}
 
 module.exports = {
-  getAIRecommendationsGemini
+  getAIRecommendationsGemini,
+  getAISearchPlanGemini,
 };

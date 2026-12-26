@@ -1,10 +1,13 @@
 Song recommendation rules
 
 1. Database songs are ranked globally using last-played time, completion/skip counts, and favorite count. The ranking is shared across users.
-2. The songs endpoint returns database results first. AI is requested only when the selected set needs more songs.
+2. The channel songs endpoint selects database results first and requests AI only for the songs needed to fill its selection.
 3. Each AI-backed request makes one Gemini request with a two-candidate buffer. The model is gemini-3.5-flash-lite; there is no model fallback or retry.
 4. Candidate tracks are deduplicated by normalized artist/title before YouTube lookup and again by both artist/title and video ID afterward.
 5. Excluded YouTube video IDs are enforced in backend filtering; only known artist/title pairs are included in the AI prompt.
-6. AI-generated songs are resolved to YouTube video IDs and upserted. A unique videoId index is enabled by running the migration script after reviewing its dry-run output and backing up the database.
-7. Initial channel loads return up to INITIAL_SONG_COUNT songs. Later channel loads fill toward DEFAULT_SONG_COUNT when needed.
-8. Search results use database matches first and request AI candidates only when the result set is below MINIMUM_SONG_COUNT.
+6. AI returns song candidates only. The backend resolves them through YouTube Data API v3, skips non-public or non-embeddable videos, and stores YouTube video metadata; AI details are fallbacks when the API does not provide song-level fields.
+7. AI-generated songs are upserted by YouTube video ID. A unique videoId index is enabled by running the migration script after reviewing its dry-run output and backing up the database.
+8. Initial channel loads return up to INITIAL_SONG_COUNT songs. Later channel loads fill toward DEFAULT_SONG_COUNT when needed.
+9. Search normalizes common request words and uses exact plus one-edit typo-tolerant Atlas Search across title, artist, composer, and album. Results that do not match the meaningful query terms are rejected.
+10. Search targets up to 60% database matches and 40% AI-generated candidates when enough database songs exist. If database matches are scarce, AI is asked to fill the remaining slots; AI shortfalls are filled from additional database matches when available. One Gemini request interprets the original search into databaseSearchTerms and song candidates. Terms expand the database search; distinct candidates are resolved through YouTube Data API and filtered for public, embeddable videos before being stored. If fewer than INITIAL_SONG_COUNT songs are available, the original query is searched directly through YouTube Data API to fill the remaining slots.
+11. GOOGLE_GENAI_API_KEY is used for Gemini. YOUTUBE_API_KEY is used for YouTube Data API v3 and falls back to GOOGLE_GENAI_API_KEY when unset for backward compatibility.

@@ -35,6 +35,13 @@ export default function SongInfo({ song, nextSong, laterSong, visible, onNext, o
 
   if (!song) return null;
 
+  const uploadedAt = song.youtubeMetadata?.publishedAt
+    ? new Date(song.youtubeMetadata.publishedAt)
+    : null;
+  const uploadedDate = uploadedAt && !Number.isNaN(uploadedAt.getTime())
+    ? uploadedAt.toLocaleDateString()
+    : '';
+
   const handleNextKeyDown = (e) => {
     if (e.code === 'ArrowRight' && laterRef.current) {
       e.preventDefault();
@@ -59,6 +66,18 @@ export default function SongInfo({ song, nextSong, laterSong, visible, onNext, o
             <p className="song-artist">{song.artist}</p>
 
             <div className="song-metadata">
+              {song.youtubeMetadata?.channelTitle && (
+                <p className="metadata-item">
+                  <span className="metadata-label">YouTube channel:</span>
+                  <span className="metadata-value">{song.youtubeMetadata.channelTitle}</span>
+                </p>
+              )}
+              {uploadedDate && (
+                <p className="metadata-item">
+                  <span className="metadata-label">Uploaded:</span>
+                  <span className="metadata-value">{uploadedDate}</span>
+                </p>
+              )}
               {song.album && (
                 <p className="metadata-item">
                   <span className="metadata-label">Album:</span>

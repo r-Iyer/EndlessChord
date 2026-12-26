@@ -17,7 +17,7 @@
 | 💻 **Multi-Platform Experience** | Designed for every screen. Enjoy a fully responsive interface, whether on a desktop browser, mobile device, or a big screen like a Smart TV or Amazon Fire TV. |
 | 🔁 **Uninterrupted Playback** | Your personal soundtrack never stops. Tracks flow seamlessly one after another, with intuitive controls to skip or revisit songs. |
 | 🎚 **Elegant & Adaptive Controls** | A minimalist UI that stays out of your way. Controls for playback, volume, and progress intelligently appear when needed and fade away to keep the focus on the content. |
-| 🔍 **Universal Smart Search** | Instantly find any track, artist, album, or composer. Our powerful search delves deep into our extensive music library to bring you exactly what you're looking for. |
+| 🔍 **Universal Smart Search** | Search by track, artist, movie, album, spelling variant, or natural-language intent. Gemini expands the query for database search and supplies fresh candidates when available. |
 | 🤖 **AI-Powered Discovery** | Gemini-backed discovery adds fresh tracks while global completion, skip, recency, and favorite signals rank the queue. |
 | ❤️ **Personalized Favorites** | Found a gem? Save it to your personal collection with a single click. Registered users can build a library of their most-loved tracks for easy access. |
 | 🔐 **Seamless Authentication** | A secure and flexible login system. Choose to sign up, log in, or continue as a guest to explore the platform's core features. |
@@ -33,7 +33,7 @@ Before you begin, ensure you have the following installed and configured:
 
 -   **Node.js**: Version 20.19 or higher, or 22.12 or higher
 -   **MongoDB Atlas**: A free or paid account
--   **Google Gemini API Key**: For enabling AI recommendations
+-   **Google API keys**: Enable the Gemini API for recommendations and YouTube Data API v3 for video lookup
 
 ### Local Environment Setup
 
@@ -55,6 +55,7 @@ Before you begin, ensure you have the following installed and configured:
     JWT_SECRET=your_super_secret_jwt_key
     JWT_EXPIRES_IN=90d
     GOOGLE_GENAI_API_KEY=your_gemini_api_key
+    YOUTUBE_API_KEY=your_youtube_data_api_key
     LOG_LEVEL="info"
     ```
     Now, start the backend server:
@@ -129,7 +130,11 @@ curl.exe -X POST "http://localhost:5000/api/songs/ai/687254816f34c4a9000e6316" ^
   --data-binary "{\"count\":1,\"excludeIds\":[]}"
 ```
 
-`channelId` is the MongoDB channel ID. `count` is the number of songs to return (integer from 1 to 50; defaults to 20). The backend makes one Gemini request for that count plus a fixed two-track buffer, resolves YouTube videos, filters duplicates, and returns up to the requested count. It does not retry or switch models. `excludeIds` is an optional array of YouTube video IDs filtered after lookup.
+`channelId` is the MongoDB channel ID. `count` is the number of songs to return (integer from 1 to 50; defaults to 20). Gemini returns song candidates only; the backend resolves them through YouTube Data API v3, skips videos that cannot be embedded, and stores YouTube video metadata. AI-provided song details are retained only when YouTube does not expose them. Search requests consume YouTube API quota. The backend makes one Gemini request for the requested count plus a fixed two-track buffer and does not retry or switch models. `excludeIds` is an optional array of YouTube video IDs filtered after lookup.
+
+Search returns up to 10 songs. If database and Gemini results leave slots unfilled, it queries YouTube Data API v3 with the original search text, filters out queued, private, and non-embeddable videos, and stores the remaining results.
+
+The AI-only endpoint is stateless. To avoid repeating tracks across requests, pass the previously returned or queued video IDs in `excludeIds`; an empty list permits repeats.
 
 PowerShell:
 
@@ -147,7 +152,7 @@ Invoke-RestMethod `
   -Body $body
 ```
 
-The endpoint uses `gemini-3.5-flash-lite` only, with no model fallback or retry. Configure `GOOGLE_GENAI_API_KEY` in the backend environment.
+The endpoint uses `gemini-3.5-flash-lite` only, with no model fallback or retry. Configure `GOOGLE_GENAI_API_KEY` for Gemini and `YOUTUBE_API_KEY` for YouTube Data API v3 in the backend environment. If `YOUTUBE_API_KEY` is unset, the backend temporarily falls back to `GOOGLE_GENAI_API_KEY`.
 
 Before deploying the unique `videoId` index, stop the backend, back up the database, and run `npm run migrate:song-video-ids -- --apply` from `backend`. Running the command without `--apply` only reports existing duplicates.
 
@@ -160,7 +165,7 @@ Before deploying the unique `videoId` index, stop the backend, back up the datab
 | **Frontend** | React 18, Vite, Tailwind CSS |
 | **Backend** | Node.js, Express.js |
 | **Database** | MongoDB Atlas |
-| **Services** | JWT Authentication, Google Gemini API, YouTube search |
+| **Services** | JWT Authentication, Google Gemini API, YouTube Data API v3 |
 | **Mobile** | Capacitor |
 
 ---
@@ -187,6 +192,7 @@ Before deploying the unique `videoId` index, stop the backend, back up the datab
 
 -   **Frontend**: Vite builds the static site to `frontend/dist`; the Vercel configuration publishes this output.
 -   **Backend**: Can be deployed on platforms like Vercel.
+-   **Vercel environment variables**: In the project serving the backend, add `YOUTUBE_API_KEY` under **Settings → Environment Variables** for the required environments, then redeploy. Keep `GOOGLE_GENAI_API_KEY` configured for Gemini.
 -   **Database**: Utilizes a MongoDB Atlas Cluster for a scalable and reliable database solution.
 
 ---

@@ -88,6 +88,14 @@ const handleAlbumClick = (album) => {
 
   const selectedAlbumName =
     currentSelection?.type === 'album' ? currentSelection.album?.name : 'My Albums';
+  const selectedChannelId =
+    currentSelection?.type === 'channel' ? currentSelection.channel?._id : null;
+  const orderedChannels = selectedChannelId
+    ? [
+        ...channels.filter((channel) => channel._id === selectedChannelId),
+        ...channels.filter((channel) => channel._id !== selectedChannelId),
+      ]
+    : channels;
 
   return (
     <div className="channel-wrapper" ref={dropdownRef}>
@@ -104,7 +112,7 @@ const handleAlbumClick = (album) => {
           </button>
         )}
 
-        {channels.map((ch, i) => {
+        {orderedChannels.map((ch, i) => {
           const isSelected = currentSelection?.type === 'channel' && currentSelection.channel._id === ch._id;
           return (
             <button

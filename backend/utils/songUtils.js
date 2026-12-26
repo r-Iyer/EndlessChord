@@ -89,29 +89,31 @@ const shuffle = (arr) => {
 };
 
 /**
-* Upsert (Update / Insert) a single suggestion into the Song collection,
-* merging in genres & languages.
-*/
-const upsertSuggestionSong = async (suggestion, baseGenres, baseLangs) => {
-  if (!suggestion?.videoId) {
-    throw new Error('Cannot save an AI suggestion without a YouTube video ID');
+ * Upsert a YouTube-backed song while retaining any known genre and language data.
+ */
+const upsertYouTubeSong = async (song, baseGenres = [], baseLangs = []) => {
+  if (!song?.videoId) {
+    throw new Error('Cannot save a song without a YouTube video ID');
   }
 
-  const suggestionGenres = extractSuggestionGenres(suggestion.genre);
-  const suggestionLangs = extractSuggestionLangs(suggestion.language);
-  const genre = [...new Set([...baseGenres, ...suggestionGenres])];
-  const language = [...new Set([...baseLangs, ...suggestionLangs])];
+  const songGenres = extractSuggestionGenres(song.genre);
+  const songLanguages = extractSuggestionLangs(song.language);
+  const genre = [...new Set([...baseGenres, ...songGenres])];
+  const language = [...new Set([...baseLangs, ...songLanguages])];
 
   return Song.findOneAndUpdate(
-    { videoId: suggestion.videoId },
+    { videoId: song.videoId },
     {
+      $set: {
+        title: song.title,
+        youtubeMetadata: song.youtubeMetadata,
+      },
       $setOnInsert: {
-        videoId: suggestion.videoId,
-        title: suggestion.title,
-        artist: suggestion.artist,
-        composer: suggestion.composer,
-        album: suggestion.album || 'Unknown',
-        year: suggestion.year,
+        videoId: song.videoId,
+        artist: song.artist,
+        composer: song.composer,
+        album: song.album || '',
+        year: song.year,
         playCount: 0,
         completedCount: 0,
         skippedCount: 0,
@@ -153,10 +155,46 @@ const extractSuggestionLangs = (rawLangField) => {
   return Array.isArray(rawLangField) ? rawLangField : [rawLangField];
 };
 
+const normalizeTrackPart = (value) => String(value || '')
+  .normalize('NFKD')
+  .replace(/\p{M}/gu, '')
+  .toLowerCase()
+  .replace(/[^\p{L}\p{N}]+/gu, ' ')
+  .trim();
+
+const getTrackKey = (song) => {
+  const title = normalizeTrackPart(song?.title);
+  const artist = normalizeTrackPart(song?.artist);
+  return title && artist ? `${artist}|${title}` : '';
+};
+
+const filterDuplicateSongs = (songs, excludeIds = [], baseSongs = []) => {
+  const seenVideoIds = new Set([
+    ...excludeIds,
+    ...baseSongs.map((song) => song?.videoId).filter(Boolean),
+  ]);
+  const seenTracks = new Set(baseSongs.map(getTrackKey).filter(Boolean));
+
+  return (songs || []).filter((song) => {
+    if (typeof song?.title !== 'string' || typeof song?.artist !== 'string') return false;
+    if (!song.title.trim() || !song.artist.trim()) return false;
+
+    const trackKey = getTrackKey(song);
+    if (trackKey && seenTracks.has(trackKey)) return false;
+    if (song.videoId && seenVideoIds.has(song.videoId)) return false;
+
+    if (trackKey) seenTracks.add(trackKey);
+    if (song.videoId) seenVideoIds.add(song.videoId);
+    return true;
+  });
+};
+
 module.exports = {
   parseExcludeIds,
   getSongsWithExclusions,
-  upsertSuggestionSong,
+  upsertYouTubeSong,
+  getTrackKey,
+  filterDuplicateSongs,
   rankSongsGlobally,
   shuffle
 };
