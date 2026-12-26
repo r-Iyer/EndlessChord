@@ -10,6 +10,10 @@ const {
   searchSongsInDb,
   searchSongsForTerms,
 } = require('../utils/searchUtils');
+const {
+  filterSemanticSearchDuplicates,
+  isExactSongTitleQuery,
+} = require('../utils/songUtils');
 
 test('normalizes natural-language artist queries for database search', () => {
   assert.equal(normalizeSearchQuery('Get me Atif Songs'), 'atif');
@@ -119,6 +123,36 @@ test('semantic search terms expand database queries and merge duplicate tracks',
   } finally {
     Song.aggregate = originalAggregate;
   }
+});
+
+test('search deduplicates upload variants and identifies exact track-title queries', () => {
+  const officialUpload = {
+    title: 'Dilruba Dilnasheen (Full Video Song) | Saregama Music',
+    artist: 'Saregama Music',
+    videoId: 'official-upload',
+    youtubeMetadata: { channelTitle: 'Saregama Music' },
+  };
+  const duplicateUpload = {
+    title: 'Dilruba Dilnasheen - Official Music Video | Tips Music',
+    artist: 'Tips Music',
+    videoId: 'duplicate-upload',
+    youtubeMetadata: { channelTitle: 'Tips Music' },
+  };
+
+  assert.equal(isExactSongTitleQuery('Dilruba Dilnasheen', officialUpload), true);
+  assert.equal(
+    isExactSongTitleQuery('Dhurandhar', {
+      title: 'Dhurandhar Title Track',
+      artist: 'Composer',
+      album: 'Dhurandhar',
+    }),
+    false
+  );
+  assert.deepEqual(
+    filterSemanticSearchDuplicates([officialUpload, duplicateUpload])
+      .map((song) => song.videoId),
+    ['official-upload']
+  );
 });
 
 test('search blend targets 60 percent database and 40 percent new songs when possible', () => {

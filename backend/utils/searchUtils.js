@@ -1,6 +1,9 @@
 const { runSongAggregationInDb } = require('../helpers/songHelpers');
 const { INITIAL_SONG_COUNT, NEW_SONG_RATIO } = require('../config/constants');
-const { filterDuplicateSongs, getTrackKey } = require('./songUtils');
+const {
+  filterSemanticSearchDuplicates,
+  isExactSongTitleQuery,
+} = require('./songUtils');
 
 const SEARCH_FIELDS = ['title', 'artist', 'composer', 'album'];
 
@@ -91,7 +94,9 @@ async function searchSongsInDb(searchTerm, excludeIds = []) {
   ];
 
   const matches = await runSongAggregationInDb(pipeline);
-  return matches.filter((song) => isRelevantDatabaseSong(query, song));
+  return filterSemanticSearchDuplicates(
+    matches.filter((song) => isRelevantDatabaseSong(query, song))
+  );
 }
 
 async function searchSongsForTerms(searchTerms, excludeIds = []) {
@@ -105,31 +110,10 @@ async function searchSongsForTerms(searchTerms, excludeIds = []) {
 }
 
 function mergeDatabaseSearchResults(resultSets) {
-  const seenVideoIds = new Set();
-  const trackKeys = new Set();
-  const mergedSongs = [];
   const candidates = resultSets.flat().sort(
     (left, right) => (Number(right.score) || 0) - (Number(left.score) || 0)
   );
-
-  for (const song of candidates) {
-    const trackKey = getTrackKey(song);
-    const videoId = song?.videoId;
-
-    if (
-      (videoId && seenVideoIds.has(videoId))
-      || (trackKey && trackKeys.has(trackKey))
-    ) {
-      continue;
-    }
-
-    if (!videoId && !trackKey) continue;
-    mergedSongs.push(song);
-    if (videoId) seenVideoIds.add(videoId);
-    if (trackKey) trackKeys.add(trackKey);
-  }
-
-  return mergedSongs.slice(0, 100);
+  return filterSemanticSearchDuplicates(candidates).slice(0, 100);
 }
 
 function isRelevantDatabaseSong(searchQuery, song) {
@@ -196,13 +180,13 @@ function blendSearchResults(
   const databaseQuota = limit - newSongQuota;
   const selectedDatabaseSongs = databaseSongs.slice(0, databaseQuota);
   const aiSongQuota = getSearchAISongCount(databaseSongs.length, limit, newSongRatio);
-  const selectedAISongs = filterDuplicateSongs(aiSongs, [], databaseSongs)
+  const selectedAISongs = filterSemanticSearchDuplicates(aiSongs, [], databaseSongs)
     .slice(0, aiSongQuota);
   const remainingSlots = Math.max(
     0,
     limit - selectedDatabaseSongs.length - selectedAISongs.length
   );
-  const databaseFallbackSongs = filterDuplicateSongs(
+  const databaseFallbackSongs = filterSemanticSearchDuplicates(
     databaseSongs.slice(selectedDatabaseSongs.length),
     [],
     [...selectedDatabaseSongs, ...selectedAISongs]
@@ -214,6 +198,7 @@ function blendSearchResults(
 module.exports = {
   normalizeSearchQuery,
   isRelevantDatabaseSong,
+  isExactSongTitleQuery,
   searchSongsInDb,
   searchSongsForTerms,
   mergeDatabaseSearchResults,

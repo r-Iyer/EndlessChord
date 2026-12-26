@@ -168,6 +168,135 @@ const getTrackKey = (song) => {
   return title && artist ? `${artist}|${title}` : '';
 };
 
+const SEARCH_TITLE_ANNOTATION = /\b(?:full\s+(?:video\s+)?song|video\s+song|official\s+(?:music\s+)?video|music\s+video|official\s+audio|lyrics?\s+video|lyrical\s+video|visualizer)\b/gi;
+
+const normalizeSearchTitle = (value) => String(value || '')
+  .replace(SEARCH_TITLE_ANNOTATION, ' ')
+  .replace(/\b(?:hd|4k|1080p|2160p|#?shorts)\b/gi, ' ')
+  .replace(/\s+/g, ' ')
+  .trim();
+
+const getCanonicalSongTitleKey = (songOrTitle) => {
+  const song = typeof songOrTitle === 'string'
+    ? { title: songOrTitle }
+    : songOrTitle || {};
+  const metadata = new Set(
+    [
+      song.artist,
+      song.composer,
+      song.album,
+      song.director,
+      song.youtubeMetadata?.channelTitle,
+    ]
+      .filter(Boolean)
+      .flatMap((value) => String(value).split(/[,;&]+/))
+      .map((value) => normalizeTrackPart(normalizeSearchTitle(value)))
+      .filter(Boolean)
+  );
+  let title = String(song.title || '').replace(
+    /\s*[\[(]([^()[\]]+)[)\]]\s*/g,
+    (match, segment) => {
+      const normalized = normalizeTrackPart(normalizeSearchTitle(segment));
+      return !normalized || metadata.has(normalized) ? ' ' : match;
+    }
+  );
+  const titleParts = title
+    .split(/\s+(?:[-–—]\s+)|\s*[|•]\s*|\s+\/\s+/)
+    .map((part) => part.trim())
+    .filter(Boolean);
+
+  while (titleParts.length > 1 && metadata.has(normalizeTrackPart(normalizeSearchTitle(titleParts[0])))) {
+    titleParts.shift();
+  }
+  while (
+    titleParts.length > 1
+    && metadata.has(normalizeTrackPart(normalizeSearchTitle(titleParts[titleParts.length - 1])))
+  ) {
+    titleParts.pop();
+  }
+
+  return normalizeTrackPart(normalizeSearchTitle(titleParts.join(' ')));
+};
+
+const getSemanticSearchTrackKey = (song) => {
+  const title = getCanonicalSongTitleKey(song);
+  if (!title) return getTrackKey(song);
+
+  const artist = normalizeTrackPart(song?.artist);
+  const channel = normalizeTrackPart(song?.youtubeMetadata?.channelTitle);
+  return artist && artist !== channel ? `${title}|${artist}` : title;
+};
+
+const isExactSongTitleQuery = (query, song) => {
+  const queryTitle = getCanonicalSongTitleKey(query);
+  const albumTitle = getCanonicalSongTitleKey(song?.album);
+  return Boolean(
+    queryTitle
+    && queryTitle === getCanonicalSongTitleKey(song)
+    && queryTitle !== albumTitle
+  );
+};
+
+const filterSemanticSearchDuplicates = (songs, excludeIds = [], baseSongs = []) => {
+  const validBaseSongs = baseSongs.filter((song) => !isShortVideoSong(song));
+  const seenVideoIds = new Set([
+    ...excludeIds,
+    ...validBaseSongs.map((song) => song?.videoId).filter(Boolean),
+  ]);
+  const seenTrackKeys = new Set();
+  const seenTitles = new Set();
+  const seenUncreditedTitles = new Set();
+
+  const remember = (song) => {
+    const title = getCanonicalSongTitleKey(song);
+    const trackKey = getSemanticSearchTrackKey(song);
+    if (title) seenTitles.add(title);
+    if (trackKey) seenTrackKeys.add(trackKey);
+
+    const artist = normalizeTrackPart(song?.artist);
+    const channel = normalizeTrackPart(song?.youtubeMetadata?.channelTitle);
+    if (title && (!artist || artist === channel)) seenUncreditedTitles.add(title);
+  };
+
+  validBaseSongs.forEach(remember);
+  return (Array.isArray(songs) ? songs : []).filter((song) => {
+    if (typeof song?.title !== 'string' || !song.title.trim()) return false;
+    if (typeof song?.artist !== 'string' || !song.artist.trim()) return false;
+    if (isShortVideoSong(song)) return false;
+    if (song.videoId && seenVideoIds.has(song.videoId)) return false;
+
+    const title = getCanonicalSongTitleKey(song);
+    const trackKey = getSemanticSearchTrackKey(song);
+    const artist = normalizeTrackPart(song.artist);
+    const channel = normalizeTrackPart(song.youtubeMetadata?.channelTitle);
+    const hasUncreditedArtist = !artist || artist === channel;
+    if (
+      (trackKey && seenTrackKeys.has(trackKey))
+      || (title && hasUncreditedArtist && seenTitles.has(title))
+      || (title && !hasUncreditedArtist && seenUncreditedTitles.has(title))
+    ) {
+      return false;
+    }
+
+    if (song.videoId) seenVideoIds.add(song.videoId);
+    remember(song);
+    return true;
+  });
+};
+
+const isShortVideoSong = (song) => {
+  const metadata = song?.youtubeMetadata || {};
+  const durationSeconds = Number(metadata.durationSeconds);
+  const searchableText = [
+    song?.title,
+    metadata.description,
+    ...(Array.isArray(metadata.tags) ? metadata.tags : []),
+  ].filter(Boolean).join(' ');
+
+  return (Number.isFinite(durationSeconds) && durationSeconds > 0 && durationSeconds <= 60)
+    || /#?shorts\b|youtube shorts|shorts video|short version/i.test(searchableText);
+};
+
 const filterDuplicateSongs = (songs, excludeIds = [], baseSongs = []) => {
   const seenVideoIds = new Set([
     ...excludeIds,
@@ -194,6 +323,11 @@ module.exports = {
   getSongsWithExclusions,
   upsertYouTubeSong,
   getTrackKey,
+  getCanonicalSongTitleKey,
+  getSemanticSearchTrackKey,
+  isExactSongTitleQuery,
+  filterSemanticSearchDuplicates,
+  isShortVideoSong,
   filterDuplicateSongs,
   rankSongsGlobally,
   shuffle

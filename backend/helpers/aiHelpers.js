@@ -2,6 +2,14 @@ const googleGenAI = require('@google/genai');
 const logger = require('../utils/loggerUtils');
 
 const AI_MODEL = 'gemini-3.5-flash-lite';
+const SEARCH_INTENTS = new Set([
+  'track',
+  'artist',
+  'album',
+  'movie_or_tv',
+  'genre_or_mood',
+  'other',
+]);
 
 /**
  * Fetch and parse AI recommendations with a single Gemini request.
@@ -37,11 +45,17 @@ const getAISearchPlanGemini = async (searchPrompt, requestLabel) => {
   const databaseSearchTerms = plan.databaseSearchTerms
     .filter((term) => typeof term === 'string' && term.trim())
     .map((term) => term.trim());
+  const genres = Array.isArray(plan.genres)
+    ? [...new Set(plan.genres
+      .filter((genre) => typeof genre === 'string' && genre.trim())
+      .map((genre) => genre.trim()))].slice(0, 3)
+    : [];
+  const intent = SEARCH_INTENTS.has(plan.intent) ? plan.intent : 'other';
   logger.info(
-    `[AI] Parsed search plan: ${databaseSearchTerms.length} database terms, ${plan.songs.length} song candidates`
+    `[AI] Parsed search plan: ${intent} intent, ${databaseSearchTerms.length} database terms, ${genres.length} genres, ${plan.songs.length} song candidates`
   );
 
-  return { databaseSearchTerms, songs: plan.songs };
+  return { intent, databaseSearchTerms, genres, songs: plan.songs };
 };
 
 async function getGeminiJson(prompt, requestLabel) {

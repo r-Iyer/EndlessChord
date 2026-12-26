@@ -18,7 +18,9 @@ test('Gemini receives the semantic search prompt and returns a search plan', asy
           request = options;
           return {
             text: JSON.stringify({
+              intent: 'artist',
               databaseSearchTerms: ['Atif Aslam'],
+              genres: ['Bollywood', 'Pop', ''],
               songs: [{ title: 'Tera Hone Laga Hoon', artist: 'Atif Aslam' }],
             }),
           };
@@ -32,6 +34,8 @@ test('Gemini receives the semantic search prompt and returns a search plan', asy
     assert.equal(request.contents, searchPrompt);
     assert.equal(request.config.responseMimeType, 'application/json');
     assert.deepEqual(plan.databaseSearchTerms, ['Atif Aslam']);
+    assert.equal(plan.intent, 'artist');
+    assert.deepEqual(plan.genres, ['Bollywood', 'Pop']);
     assert.equal(plan.songs.length, 1);
   } finally {
     googleGenAI.GoogleGenAI = originalGoogleGenAI;

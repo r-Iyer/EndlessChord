@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect } from 'react';
 import './SearchBar.css';
 
 // Hook to get current window width
@@ -14,31 +14,19 @@ const useWindowWidth = () => {
   return width;
 };
 
-export default function SearchBar({ onSearch, searchQuery = '', onQueryChange, className = '' }) {
-  const [query, setQuery] = useState(searchQuery);
-  const inputRef = useRef(null);
+export default function SearchBar({ onSearch, className = '' }) {
+  const [query, setQuery] = useState('');
   const windowWidth = useWindowWidth();
 
   // Decide placeholder based on screen width
   const placeholderText = windowWidth < 640 ? 'Search...' : 'Search Anything...';
 
-  // Sync internal query with external searchQuery prop
-  useEffect(() => {
-    setQuery(searchQuery);
-  }, [searchQuery]);
-
   const handleSubmit = (e) => {
     e.preventDefault();
-    if (query.trim()) {
-      onSearch(query);
-    }
-  };
-
-  const handleQueryChange = (newQuery) => {
-    setQuery(newQuery);
-    if (onQueryChange) {
-      onQueryChange(newQuery);
-    }
+    const submittedQuery = query.trim();
+    if (!submittedQuery) return;
+    setQuery('');
+    onSearch(submittedQuery);
   };
 
   const handleKeyDown = (e) => {
@@ -51,10 +39,9 @@ export default function SearchBar({ onSearch, searchQuery = '', onQueryChange, c
       <form onSubmit={handleSubmit} className="search-form">
         <div className="search-input-container">
           <input
-            ref={inputRef}
             type="text"
             value={query}
-            onChange={(e) => handleQueryChange(e.target.value)}
+            onChange={(e) => setQuery(e.target.value)}
             onKeyDown={handleKeyDown} // 💡 stop propagation here
             placeholder={placeholderText}
             className="search-input"

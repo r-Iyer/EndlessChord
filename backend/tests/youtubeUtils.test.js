@@ -9,9 +9,11 @@ const {
 test('resolves AI candidates with embeddable YouTube metadata and AI fallbacks', async () => {
   const originalGet = axios.get;
   const originalApiKey = process.env.YOUTUBE_API_KEY;
+  const originalOfficialChannelIds = process.env.YOUTUBE_OFFICIAL_CHANNEL_IDS;
   const requests = [];
 
   process.env.YOUTUBE_API_KEY = 'test-youtube-api-key';
+  process.env.YOUTUBE_OFFICIAL_CHANNEL_IDS = 'youtube-channel-id';
   axios.get = async (url, { params }) => {
     requests.push({ url, params });
 
@@ -27,10 +29,24 @@ test('resolves AI candidates with embeddable YouTube metadata and AI fallbacks',
               },
             },
             {
+              id: { videoId: 'untrusted-video' },
+              snippet: {
+                title: 'Song Name - Artist Name Official Music Video',
+                channelTitle: 'Fan Uploads',
+              },
+            },
+            {
               id: { videoId: 'playable-video' },
               snippet: {
                 title: 'Song Name Official Video',
                 channelTitle: 'Artist Name Official',
+              },
+            },
+            {
+              id: { videoId: 'short-video' },
+              snippet: {
+                title: 'Song Name #Shorts',
+                channelTitle: 'Artist Name',
               },
             },
           ],
@@ -45,10 +61,12 @@ test('resolves AI candidates with embeddable YouTube metadata and AI fallbacks',
             {
               id: 'blocked-video',
               status: { privacyStatus: 'public', embeddable: false },
+              contentDetails: { duration: 'PT4M' },
             },
             {
               id: 'playable-video',
               status: { privacyStatus: 'public', embeddable: true },
+              contentDetails: { duration: 'PT4M' },
               snippet: {
                 title: 'Song Name (Official Video)',
                 channelId: 'youtube-channel-id',
@@ -61,6 +79,22 @@ test('resolves AI candidates with embeddable YouTube metadata and AI fallbacks',
                   high: { url: 'https://example.test/thumbnail.jpg' },
                 },
               },
+            },
+            {
+              id: 'untrusted-video',
+              status: { privacyStatus: 'public', embeddable: true },
+              contentDetails: { duration: 'PT4M' },
+              snippet: {
+                title: 'Song Name - Artist Name Official Music Video',
+                channelId: 'untrusted-channel-id',
+                channelTitle: 'Fan Uploads',
+              },
+            },
+            {
+              id: 'short-video',
+              status: { privacyStatus: 'public', embeddable: true },
+              contentDetails: { duration: 'PT30S' },
+              snippet: { title: 'Song Name #Shorts' },
             },
           ],
         },
@@ -84,7 +118,7 @@ test('resolves AI candidates with embeddable YouTube metadata and AI fallbacks',
     assert.equal(requests.length, 2);
     assert.equal(requests[0].params.key, 'test-youtube-api-key');
     assert.equal(requests[0].params.type, 'video');
-    assert.equal(requests[1].params.part, 'snippet,status');
+    assert.equal(requests[1].params.part, 'snippet,status,contentDetails,statistics');
     assert.equal(song.videoId, 'playable-video');
     assert.equal(song.title, 'Song Name (Official Video)');
     assert.equal(song.artist, 'Artist Name');
@@ -93,12 +127,18 @@ test('resolves AI candidates with embeddable YouTube metadata and AI fallbacks',
     assert.equal(song.youtubeMetadata.publishedAt, '2020-01-02T00:00:00Z');
     assert.deepEqual(song.youtubeMetadata.tags, ['song', 'music']);
     assert.equal(song.youtubeMetadata.thumbnailUrl, 'https://example.test/thumbnail.jpg');
+    assert.equal(song.youtubeMetadata.durationSeconds, 240);
   } finally {
     axios.get = originalGet;
     if (originalApiKey === undefined) {
       delete process.env.YOUTUBE_API_KEY;
     } else {
       process.env.YOUTUBE_API_KEY = originalApiKey;
+    }
+    if (originalOfficialChannelIds === undefined) {
+      delete process.env.YOUTUBE_OFFICIAL_CHANNEL_IDS;
+    } else {
+      process.env.YOUTUBE_OFFICIAL_CHANNEL_IDS = originalOfficialChannelIds;
     }
   }
 });
@@ -192,12 +232,14 @@ test('surfaces YouTube API permission reasons without exposing request details',
   }
 });
 
-test('searches YouTube directly for an empty search and returns only public embeddable videos', async () => {
+test('searches YouTube with a songs suffix and filters for trusted or popular videos', async () => {
   const originalGet = axios.get;
   const originalApiKey = process.env.YOUTUBE_API_KEY;
+  const originalOfficialChannelIds = process.env.YOUTUBE_OFFICIAL_CHANNEL_IDS;
   const requests = [];
 
   process.env.YOUTUBE_API_KEY = 'test-youtube-api-key';
+  process.env.YOUTUBE_OFFICIAL_CHANNEL_IDS = 'label-channel-id';
   axios.get = async (url, { params }) => {
     requests.push({ url, params });
 
@@ -206,6 +248,11 @@ test('searches YouTube directly for an empty search and returns only public embe
         data: {
           items: [
             { id: { videoId: 'search-result' } },
+            { id: { videoId: 'random-result' } },
+            { id: { videoId: 'topic-result' } },
+            { id: { videoId: 'popular-result' } },
+            { id: { videoId: 'unpopular-result' } },
+            { id: { videoId: 'short-result' } },
             { id: { videoId: 'excluded-result' } },
           ],
         },
@@ -219,6 +266,7 @@ test('searches YouTube directly for an empty search and returns only public embe
             {
               id: 'search-result',
               status: { privacyStatus: 'public', embeddable: true },
+              contentDetails: { duration: 'PT3M10S' },
               snippet: {
                 title: 'Dhurandhar Song',
                 channelId: 'label-channel-id',
@@ -227,6 +275,58 @@ test('searches YouTube directly for an empty search and returns only public embe
                 categoryId: '10',
                 defaultAudioLanguage: 'hi',
                 thumbnails: { high: { url: 'https://example.test/song.jpg' } },
+              },
+            },
+            {
+              id: 'random-result',
+              status: { privacyStatus: 'public', embeddable: true },
+              contentDetails: { duration: 'PT3M' },
+              snippet: {
+                title: 'Dhurandhar Unofficial Upload',
+                channelId: 'random-channel-id',
+                channelTitle: 'Random Uploads',
+              },
+            },
+            {
+              id: 'topic-result',
+              status: { privacyStatus: 'public', embeddable: true },
+              contentDetails: { duration: 'PT3M' },
+              snippet: {
+                title: 'Dhurandhar Song',
+                channelId: 'topic-channel-id',
+                channelTitle: 'Artist Name - Topic',
+              },
+            },
+            {
+              id: 'popular-result',
+              status: { privacyStatus: 'public', embeddable: true },
+              contentDetails: { duration: 'PT3M' },
+              statistics: { viewCount: '1000000' },
+              snippet: {
+                title: 'Popular Dhurandhar Song',
+                channelId: 'popular-channel-id',
+                channelTitle: 'Popular Music Uploads',
+              },
+            },
+            {
+              id: 'unpopular-result',
+              status: { privacyStatus: 'public', embeddable: true },
+              contentDetails: { duration: 'PT3M' },
+              statistics: { viewCount: '999999' },
+              snippet: {
+                title: 'Unpopular Dhurandhar Upload',
+                channelId: 'unpopular-channel-id',
+                channelTitle: 'Random Uploads',
+              },
+            },
+            {
+              id: 'short-result',
+              status: { privacyStatus: 'public', embeddable: true },
+              contentDetails: { duration: 'PT30S' },
+              snippet: {
+                title: 'Dhurandhar #Shorts',
+                channelId: 'label-channel-id',
+                channelTitle: 'Music Label',
               },
             },
           ],
@@ -244,22 +344,33 @@ test('searches YouTube directly for an empty search and returns only public embe
     );
 
     assert.equal(requests.length, 2);
-    assert.equal(requests[0].params.q, 'Dhurandhar');
+    assert.equal(requests[0].params.q, 'Dhurandhar songs');
     assert.equal(requests[0].params.maxResults, 50);
     assert.equal(requests[0].params.videoCategoryId, '10');
-    assert.equal(requests[1].params.id, 'search-result');
-    assert.equal(songs.length, 1);
+    assert.equal(
+      requests[1].params.id,
+      'search-result,random-result,topic-result,popular-result,unpopular-result,short-result'
+    );
+    assert.equal(songs.length, 3);
     assert.equal(songs[0].title, 'Dhurandhar Song');
     assert.equal(songs[0].artist, 'Music Label');
     assert.equal(songs[0].videoId, 'search-result');
     assert.equal(songs[0].language, 'hi');
     assert.equal(songs[0].youtubeMetadata.thumbnailUrl, 'https://example.test/song.jpg');
+    assert.equal(songs[1].videoId, 'topic-result');
+    assert.equal(songs[2].videoId, 'popular-result');
+    assert.equal(songs[2].youtubeMetadata.viewCount, 1_000_000);
   } finally {
     axios.get = originalGet;
     if (originalApiKey === undefined) {
       delete process.env.YOUTUBE_API_KEY;
     } else {
       process.env.YOUTUBE_API_KEY = originalApiKey;
+    }
+    if (originalOfficialChannelIds === undefined) {
+      delete process.env.YOUTUBE_OFFICIAL_CHANNEL_IDS;
+    } else {
+      process.env.YOUTUBE_OFFICIAL_CHANNEL_IDS = originalOfficialChannelIds;
     }
   }
 });

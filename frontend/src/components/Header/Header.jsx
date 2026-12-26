@@ -18,7 +18,6 @@ import useChannelAlbumHandlers from '../../hooks/useChannelAlbumHandlers';
 export default function Header({
   isFullscreen,
   setShowAuthModal,
-  searchQuery,
   handleSearch,
   user,
   handleLogout,
@@ -75,7 +74,6 @@ export default function Header({
     <div className="header-search">
     <SearchBar
     onSearch={handleSearch}
-    searchQuery={searchQuery}
     className="full-width"
     />
     </div>

@@ -57,7 +57,7 @@ user, showAuthModal, setShowAuthModal, isAuthChecked,
 allowGuestAccess, handleAuthSuccess, handleLogout, handleGuestAccess
 } = useAuth();
 
-const { searchQuery, isSearchMode, handleSearch, clearSearch, getSearchFromURL } = useSearch({
+const { searchQuery, searchSessionId, isSearchMode, handleSearch, clearSearch, getSearchFromURL } = useSearch({
   setUserInteracted,
   setBackendError,
   setIsPlaying,
@@ -81,6 +81,7 @@ const { fetchSongsForChannel, fetchMoreSongs } = useSongQueue({
   setBackendError,
   history,
   searchQuery,
+  searchSessionId,
 });
 
 const {
@@ -190,7 +191,6 @@ return (
 <Header
 isFullscreen={isFullscreen}
 setShowAuthModal={setShowAuthModal}
-searchQuery={searchQuery}
 handleSearch={handleSearch}
 user={user}
 handleLogout={handleLogout}

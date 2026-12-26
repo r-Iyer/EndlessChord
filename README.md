@@ -56,6 +56,7 @@ Before you begin, ensure you have the following installed and configured:
     JWT_EXPIRES_IN=90d
     GOOGLE_GENAI_API_KEY=your_gemini_api_key
     YOUTUBE_API_KEY=your_youtube_data_api_key
+    YOUTUBE_OFFICIAL_CHANNEL_IDS=
     LOG_LEVEL="info"
     ```
     Now, start the backend server:
@@ -132,9 +133,9 @@ curl.exe -X POST "http://localhost:5000/api/songs/ai/687254816f34c4a9000e6316" ^
 
 `channelId` is the MongoDB channel ID. `count` is the number of songs to return (integer from 1 to 50; defaults to 20). Gemini returns song candidates only; the backend resolves them through YouTube Data API v3, skips videos that cannot be embedded, and stores YouTube video metadata. AI-provided song details are retained only when YouTube does not expose them. Search requests consume YouTube API quota. The backend makes one Gemini request for the requested count plus a fixed two-track buffer and does not retry or switch models. `excludeIds` is an optional array of YouTube video IDs filtered after lookup.
 
-Search returns up to 10 songs. If database and Gemini results leave slots unfilled, it queries YouTube Data API v3 with the original search text, filters out queued, private, and non-embeddable videos, and stores the remaining results.
+Search returns up to 10 songs. If database and Gemini results leave slots unfilled, it queries YouTube Data API v3 with the original search text plus `songs`. Results must be public, embeddable, and non-Short. Videos from approved channel IDs or YouTube-generated `Artist - Topic` channels are accepted; other channels must have at least 1,000,000 views. Add comma-separated channel IDs to `YOUTUBE_OFFICIAL_CHANNEL_IDS` for verified labels and renowned artists. The Data API does not expose channel verification badges, so the view-count threshold is a popularity heuristic, not proof of verification.
 
-The AI-only endpoint is stateless. To avoid repeating tracks across requests, pass the previously returned or queued video IDs in `excludeIds`; an empty list permits repeats.
+The AI-only endpoint is stateless. To avoid repeating tracks across requests, pass the previously returned or queued video IDs in `excludeIds`; an empty list permits repeats. YouTube video resolution uses the same channel and view-count policy as search.
 
 PowerShell:
 
@@ -152,7 +153,7 @@ Invoke-RestMethod `
   -Body $body
 ```
 
-The endpoint uses `gemini-3.5-flash-lite` only, with no model fallback or retry. Configure `GOOGLE_GENAI_API_KEY` for Gemini and `YOUTUBE_API_KEY` for YouTube Data API v3 in the backend environment. If `YOUTUBE_API_KEY` is unset, the backend temporarily falls back to `GOOGLE_GENAI_API_KEY`.
+The endpoint uses `gemini-3.5-flash-lite` only, with no model fallback or retry. Configure `GOOGLE_GENAI_API_KEY` for Gemini, `YOUTUBE_API_KEY` for YouTube Data API v3, and `YOUTUBE_OFFICIAL_CHANNEL_IDS` for comma-separated approved channel IDs in the backend environment. If `YOUTUBE_API_KEY` is unset, the backend temporarily falls back to `GOOGLE_GENAI_API_KEY`.
 
 Before deploying the unique `videoId` index, stop the backend, back up the database, and run `npm run migrate:song-video-ids -- --apply` from `backend`. Running the command without `--apply` only reports existing duplicates.
 
@@ -192,7 +193,7 @@ Before deploying the unique `videoId` index, stop the backend, back up the datab
 
 -   **Frontend**: Vite builds the static site to `frontend/dist`; the Vercel configuration publishes this output.
 -   **Backend**: Can be deployed on platforms like Vercel.
--   **Vercel environment variables**: In the project serving the backend, add `YOUTUBE_API_KEY` under **Settings → Environment Variables** for the required environments, then redeploy. Keep `GOOGLE_GENAI_API_KEY` configured for Gemini.
+-   **Vercel environment variables**: In the project serving the backend, add `YOUTUBE_API_KEY` and `YOUTUBE_OFFICIAL_CHANNEL_IDS` under **Settings → Environment Variables** for the required environments, then redeploy. Keep `GOOGLE_GENAI_API_KEY` configured for Gemini. `YOUTUBE_OFFICIAL_CHANNEL_IDS` is a comma-separated list of manually approved channel IDs.
 -   **Database**: Utilizes a MongoDB Atlas Cluster for a scalable and reliable database solution.
 
 ---

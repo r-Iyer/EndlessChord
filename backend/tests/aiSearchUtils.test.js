@@ -17,6 +17,8 @@ test('AI search prompt keeps the original query and excludes database tracks', (
   assert.match(prompt, /"Get me Atif Songs"/);
   assert.match(prompt, /Up to 6 real, distinct song candidates/);
   assert.match(prompt, /concise databaseSearchTerms/);
+  assert.match(prompt, /concise genres that describe the query's music/);
+  assert.match(prompt, /Use intent "track" only when the query names a specific song/);
   assert.match(prompt, /Do not return an empty songs array/);
   assert.match(prompt, /Atif Aslam - Tera Hone Laga Hoon/);
   assert.match(prompt, /Populate databaseSearchTerms and songs independently/);
@@ -38,7 +40,9 @@ test('AI search resolves candidates through YouTube and filters known and queued
     prompt = requestPrompt;
     assert.equal(requestLabel, 'search: Get me Atif Songs');
     return {
+    intent: 'artist',
       databaseSearchTerms: ['Atif Aslam'],
+      genres: ['Bollywood'],
       songs: [
         { title: 'Existing Track', artist: 'Atif Aslam' },
         { title: 'New Track', artist: 'Atif Aslam' },
@@ -64,6 +68,8 @@ test('AI search resolves candidates through YouTube and filters known and queued
     assert.match(prompt, /"Get me Atif Songs"/);
     assert.match(prompt, /Up to 3 real, distinct song candidates/);
     assert.deepEqual(plan.databaseSearchTerms, ['Atif Aslam']);
+    assert.equal(plan.intent, 'artist');
+    assert.deepEqual(plan.genres, ['Bollywood']);
     assert.deepEqual(
       plan.songs.map((candidate) => candidate.title),
       ['Existing Track', 'New Track', 'Queued Track']

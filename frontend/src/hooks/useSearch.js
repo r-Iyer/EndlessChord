@@ -19,6 +19,7 @@ export default function useSearch({
 }) {
   const [searchQuery, setSearchQuery] = useState('');
   const [isSearchMode, setIsSearchMode] = useState(false);
+  const [searchSessionId, setSearchSessionId] = useState(0);
 
   // Ref to track the latest search call so we can ignore stale results
   const callIdRef = useRef(0);
@@ -72,6 +73,7 @@ export default function useSearch({
       setBackendError(false);
       setIsPlaying(false);
       setIsLoading(true);
+      setSearchSessionId((sessionId) => sessionId + 1);
 
       setCurrentSelection(null);
       setSearchQuery(trimmed);
@@ -145,6 +147,7 @@ export default function useSearch({
 
   return {
     searchQuery,
+    searchSessionId,
     isSearchMode,
     handleSearch,
     clearSearch,

@@ -7,6 +7,7 @@ const SEARCH_RESULT_COUNT = 5;
 const SEARCH_CONCURRENCY = 5;
 const VIDEO_DETAILS_BATCH_SIZE = 50;
 const YOUTUBE_MAX_SEARCH_RESULTS = 50;
+const MINIMUM_POPULAR_VIDEO_VIEWS = 1_000_000;
 
 async function getYouTubeVideoDetails(songs) {
   if (!Array.isArray(songs) || songs.length === 0) return [];
@@ -38,7 +39,7 @@ async function getYouTubeVideoDetails(songs) {
     .map(({ song, searchResults }) => {
       const embeddableResults = searchResults.filter((result) => {
         const video = videosById.get(result.id?.videoId);
-        return isPublicEmbeddableVideo(video);
+        return isPublicEmbeddableVideo(video) && isApprovedMusicVideo(video);
       });
       const match = findBestYouTubeMatch(song, embeddableResults);
       if (!match) return null;
@@ -61,7 +62,10 @@ async function searchYouTubeForQuery(
     : YOUTUBE_MAX_SEARCH_RESULTS;
   const excludedIds = new Set(excludeVideoIds);
   const apiKey = requireYouTubeApiKey();
-  const searchResults = await searchYouTube(normalizedQuery, apiKey, resultLimit);
+  const searchQuery = /\b(?:songs?|music|soundtrack)\b/i.test(normalizedQuery)
+    ? normalizedQuery
+    : `${normalizedQuery} songs`;
+  const searchResults = await searchYouTube(searchQuery, apiKey, resultLimit);
   const videoIds = [...new Set(
     searchResults
       .map((result) => result.id?.videoId)
@@ -70,7 +74,9 @@ async function searchYouTubeForQuery(
   const videos = await getVideoDetails(videoIds, apiKey);
 
   return videos
-    .filter(isPublicEmbeddableVideo)
+    .filter((video) => (
+      isPublicEmbeddableVideo(video) && isApprovedMusicVideo(video)
+    ))
     .map((video) => mapYouTubeVideoToSong({
       title: video.snippet?.title || '',
       artist: video.snippet?.channelTitle || '',
@@ -103,7 +109,56 @@ function requireYouTubeApiKey() {
 
 function isPublicEmbeddableVideo(video) {
   return video?.status?.privacyStatus === 'public'
-    && video.status.embeddable === true;
+    && video.status.embeddable === true
+    && !isShortFormVideo(video);
+}
+
+function isTrustedMusicChannel(video) {
+  const channelId = video?.snippet?.channelId || video?.youtubeMetadata?.channelId;
+  const channelTitle = String(
+    video?.snippet?.channelTitle || video?.youtubeMetadata?.channelTitle || ''
+  ).trim();
+  const officialChannelIds = new Set(
+    String(process.env.YOUTUBE_OFFICIAL_CHANNEL_IDS || '')
+      .split(',')
+      .map((id) => id.trim())
+      .filter(Boolean)
+  );
+
+  // The Data API has no verified-badge field; explicitly trust known channel IDs.
+  return officialChannelIds.has(channelId)
+    || /^.+\s-\sTopic$/i.test(channelTitle);
+}
+
+function isApprovedMusicVideo(video) {
+  const viewCount = Number(
+    video?.statistics?.viewCount ?? video?.youtubeMetadata?.viewCount
+  );
+  return isTrustedMusicChannel(video)
+    || (Number.isFinite(viewCount) && viewCount >= MINIMUM_POPULAR_VIDEO_VIEWS);
+}
+
+function isShortFormVideo(video) {
+  const durationSeconds = parseDurationSeconds(video?.contentDetails?.duration);
+  const searchableText = [
+    video?.snippet?.title,
+    video?.snippet?.description,
+    ...(Array.isArray(video?.snippet?.tags) ? video.snippet.tags : []),
+  ].filter(Boolean).join(' ');
+
+  return (durationSeconds !== null && durationSeconds <= 60)
+    || /#?shorts\b|youtube shorts|shorts video|short version/i.test(searchableText);
+}
+
+function parseDurationSeconds(duration) {
+  if (typeof duration !== 'string') return null;
+
+  const match = duration.match(/^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?$/);
+  if (!match) return null;
+
+  return (Number(match[1] || 0) * 3600)
+    + (Number(match[2] || 0) * 60)
+    + Number(match[3] || 0);
 }
 
 async function getVideoDetails(videoIds, apiKey) {
@@ -116,7 +171,7 @@ async function getVideoDetails(videoIds, apiKey) {
 
   const results = await Promise.all(batches.map((batch) =>
     requestYouTubeApi('videos', {
-      part: 'snippet,status',
+      part: 'snippet,status,contentDetails,statistics',
       id: batch.join(','),
     }, apiKey)
   ));
@@ -190,6 +245,10 @@ function mapYouTubeVideoToSong(candidate, video) {
       thumbnailUrl: thumbnail?.url || '',
       defaultLanguage: snippet.defaultLanguage || '',
       defaultAudioLanguage: snippet.defaultAudioLanguage || '',
+      durationSeconds: parseDurationSeconds(video.contentDetails?.duration),
+      viewCount: Number.isFinite(Number(video.statistics?.viewCount))
+        ? Number(video.statistics.viewCount)
+        : null,
     },
   };
 }
@@ -236,4 +295,5 @@ module.exports = {
   searchYouTubeForQuery,
   findBestYouTubeMatch,
   mapYouTubeVideoToSong,
+  isApprovedMusicVideo,
 };

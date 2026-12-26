@@ -11,6 +11,8 @@ const youtubeMetadataSchema = new mongoose.Schema({
   thumbnailUrl: String,
   defaultLanguage: String,
   defaultAudioLanguage: String,
+  durationSeconds: Number,
+  viewCount: Number,
 }, { _id: false });
 
 const songSchema = new mongoose.Schema({

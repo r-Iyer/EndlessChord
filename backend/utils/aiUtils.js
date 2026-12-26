@@ -102,7 +102,7 @@ async function getAISuggestions(channel, song_count, excludeIds = [], baseSongs 
 
 async function getAISearchPlan(searchQuery, requestedCount, baseSongs = []) {
   if (requestedCount <= 0) {
-    return { databaseSearchTerms: [], songs: [] };
+    return { intent: 'other', databaseSearchTerms: [], genres: [], songs: [] };
   }
 
   const candidateCount = requestedCount + AI_CANDIDATE_BUFFER;
@@ -116,7 +116,9 @@ async function getAISearchPlan(searchQuery, requestedCount, baseSongs = []) {
     `search: ${searchQuery}`
   );
   return {
+    intent: plan.intent || 'other',
     databaseSearchTerms: plan.databaseSearchTerms.slice(0, 5),
+    genres: Array.isArray(plan.genres) ? plan.genres.slice(0, 3) : [],
     songs: plan.songs,
   };
 }
