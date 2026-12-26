@@ -3,28 +3,27 @@
   "version": "1.0.0",
   "description": "Backend for the Music Channel application",
   "scripts": {
-    "dev": "nodemon api/index.js"
+    "dev": "nodemon api/index.js",
+    "test": "node --test",
+    "migrate:song-video-ids": "node scripts/migrateSongVideoIds.js"
   },
   "dependencies": {
-    "@google/genai": "^0.14.1",
+    "@google/genai": "^3.12.0",
     "axios": "^1.9.0",
     "bcrypt": "^6.0.0",
-    "cheerio": "^1.0.0",
     "cors": "^2.8.5",
     "dotenv": "^16.0.3",
     "express": "^4.18.2",
-    "gemini-api": "^2.0.4",
     "jsonwebtoken": "^9.0.2",
-    "mongoose": "^7.0.3",
-    "path": "^0.12.7",
+    "mongoose": "^9.13.6",
     "string-similarity": "^4.0.4",
     "winston": "^3.17.0"
   },
   "devDependencies": {
-    "nodemon": "^2.0.22"
+    "nodemon": "^3.1.11"
   },
   "engines": {
-    "node": ">=14.0.0"
+    "node": ">=20.19.0"
   },
   "author": "",
   "license": "ISC"

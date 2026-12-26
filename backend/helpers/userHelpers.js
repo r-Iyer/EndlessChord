@@ -1,76 +1,6 @@
 const mongoose = require('mongoose');
 const User = require('../models/User');
-const { RECENTLY_PLAYED_THRESHOLD } = require('../config/constants');
-const logger = require('../utils/loggerUtils');
-
-/**
-* Get video IDs of songs a user has recently played
-* @param {Object} req - Express request object with authenticated user
-* @returns {Promise<Array<string>>}
-*/
-const getUserRecentSongsInDb = async (req) => {
-  try {
-    let recentVideoIds = [];
-    
-    if (req.user && req.user.id) {
-      // Populate history with song's videoId
-      const user = await User.findById(req.user.id)
-      .populate({
-        path: 'history.songId',
-        select: 'videoId'
-      })
-      .lean();
-      
-      if (user?.history?.length) {
-        recentVideoIds = user.history
-        .filter(entry => new Date(entry.playedAt) > RECENTLY_PLAYED_THRESHOLD)
-        .map(entry => entry.songId?.videoId)
-        .filter(Boolean); // remove nulls if any
-      }
-    }
-    
-    logger.info(`[getUserRecentSongsInDb] Recent video IDs: ${recentVideoIds.length}`);
-    return recentVideoIds;
-  } catch (error) {
-    logger.error('[getUserRecentSongsInDb ERROR]', error);
-    return [];
-  }
-};
-
-/**
-* Get the user's history array from the database
-* @param {string} userId
-* @returns {Promise<Array|undefined>}
-*/
-const getUserHistoryInDb = async (userId) => {
-  try {
-    const user = await User.findById(userId).select('history').exec();
-    return user?.history || [];
-  } catch (error) {
-    logger.error(`[getUserHistoryInDb] Failed to fetch history for user ${userId}:`, error);
-    return [];
-  }
-};
-
-/**
-* Clear favorites and history for all users
-*/
-const deleteFavoritesAndHistoryForAllUsersInDb = async () => {
-  try {
-    const userResult = await User.updateMany(
-      {},
-      {
-        $set: {
-          favorites: [],
-          history: []
-        }
-      }
-    );
-    logger.info(`[deleteFavoritesAndHistoryForAllUsersInDb] Cleared favorites/history for ${userResult.modifiedCount} users`);
-  } catch (error) {
-    logger.error('[deleteFavoritesAndHistoryForAllUsersInDb] Error clearing data for users:', error);
-  }
-};
+const { Song } = require('../models/Song');
 
 /**
 * Fetch full user document by ID
@@ -78,14 +8,7 @@ const deleteFavoritesAndHistoryForAllUsersInDb = async () => {
 * @returns {Promise<Object|null>}
 */
 const getUserByIdFromDb = async (userId) => {
-  try {
-    const user = await User.findById(userId);
-    logger.debug(`[getUserByIdFromDb] Found user with userId: ${userId}`);
-    return user;
-  } catch (error) {
-    logger.error(`[getUserByIdFromDb] Error fetching user with ID ${userId}:`, error);
-    return null;
-  }
+  return User.findById(userId);
 };
 
 /**
@@ -93,12 +16,7 @@ const getUserByIdFromDb = async (userId) => {
 * @param {Object} user - user document
 */
 const saveUserToDb = async (user) => {
-  try {
-    await user.save();
-    logger.debug(`[saveUserToDb] Saved user with userId: ${user.userId}`);
-  } catch (error) {
-    logger.error(`[saveUserToDb] Error saving user ${user.userId}:`, error);
-  }
+  return user.save();
 };
 
 /**
@@ -107,31 +25,14 @@ const saveUserToDb = async (user) => {
 * @returns {Promise<Array<string>>} Array of song ID strings
 */
 const getFavoriteSongIdsFromDb = async (userId) => {
-  if (!userId) {
-    logger.warn('[getFavoriteSongIdsFromDb] No userId provided');
-    return [];
-  }
-  
-  try {
-    const user = await User.findById(userId)
+  if (!userId) return [];
+
+  const user = await User.findById(userId)
     .select('favorites')
     .lean(); // returns plain JS object
-    
-    if (!user?.favorites?.length) {
-      logger.debug(`[getFavoriteSongIdsFromDb] No favorites found for user ${userId}`);
-      return [];
-    }
-    
-    const favoriteSongIds = user.favorites.map(f => f.songId.toString());
-    logger.debug(
-      `[getFavoriteSongIdsFromDb] User ${userId} favorite song IDs: ${favoriteSongIds.length}`
-    );
-    return favoriteSongIds;
-    
-  } catch (err) {
-    logger.error(`[getFavoriteSongIdsFromDb] Error fetching favorites for user ${userId}:`, err);
-    return [];
-  }
+  return (user?.favorites || [])
+    .map(({ songId }) => songId?.toString())
+    .filter(Boolean);
 };
 
 async function getUserFavorites(userId) {
@@ -165,33 +66,25 @@ async function getUserFavorites(userId) {
 * @returns {Promise<Object|null>} Updated user document with populated favorites
 */
 const addSongToFavorites = async (userId, songId) => {
-  try {
-    if (!mongoose.Types.ObjectId.isValid(songId)) {
-      throw new Error('Invalid song ID');
-    }
-    
-    const user = await User.findByIdAndUpdate(
-      userId,
-      {
-        $addToSet: {
-          favorites: {
-            songId: new mongoose.Types.ObjectId(songId),
-            addedAt: new Date(),
-          },
-        },
-      },
-      { new: true, select: 'favorites' }
-    ).populate('favorites.songId');
-    
-    if (!user) {
-      throw new Error('User not found');
-    }
-    
-    return user;
-  } catch (error) {
-    logger.error('[addSongToFavorites] Error:', error);
-    throw error;  // Rethrow so caller can handle it if needed
+  if (!mongoose.Types.ObjectId.isValid(songId)) {
+    throw new Error('Invalid song ID');
   }
+
+  const songObjectId = new mongoose.Types.ObjectId(songId);
+  const user = await User.findOneAndUpdate(
+    { _id: userId, 'favorites.songId': { $ne: songObjectId } },
+    { $push: { favorites: { songId: songObjectId, addedAt: new Date() } } },
+    { returnDocument: 'after', select: 'favorites' }
+  );
+
+  if (!user) {
+    const existingUser = await User.findById(userId).select('favorites');
+    if (!existingUser) throw new Error('User not found');
+    return existingUser.populate('favorites.songId');
+  }
+
+  await Song.findByIdAndUpdate(songObjectId, { $inc: { favoriteCount: 1 } });
+  return user.populate('favorites.songId');
 };
 
 /**
@@ -201,40 +94,45 @@ const addSongToFavorites = async (userId, songId) => {
 * @returns {Promise<Object|null>} Updated user document with populated favorites
 */
 const removeSongFromFavorites = async (userId, songId) => {
-  try {
-    if (!mongoose.Types.ObjectId.isValid(songId)) {
-      throw new Error('Invalid song ID');
-    }
-    
-    const user = await User.findByIdAndUpdate(
-      userId,
+  if (!mongoose.Types.ObjectId.isValid(songId)) {
+    throw new Error('Invalid song ID');
+  }
+
+  const songObjectId = new mongoose.Types.ObjectId(songId);
+  const user = await User.findOneAndUpdate(
+    { _id: userId, 'favorites.songId': songObjectId },
+    { $pull: { favorites: { songId: songObjectId } } },
+    { returnDocument: 'after', select: 'favorites' }
+  );
+
+  if (!user) {
+    const existingUser = await User.findById(userId).select('favorites');
+    if (!existingUser) throw new Error('User not found');
+    return existingUser.populate('favorites.songId');
+  }
+
+  await Song.findByIdAndUpdate(
+    songObjectId,
+    [
       {
-        $pull: {
-          favorites: {
-            songId: new mongoose.Types.ObjectId(songId),
+        $set: {
+          favoriteCount: {
+            $max: [
+              { $subtract: [{ $ifNull: ['$favoriteCount', 0] }, 1] },
+              0,
+            ],
           },
         },
       },
-      { new: true, select: 'favorites' }
-    ).populate('favorites.songId');
-    
-    if (!user) {
-      throw new Error('User not found');
-    }
-    
-    return user;
-  } catch (error) {
-    logger.error('[removeSongFromFavorites] Error:', error);
-    throw error;
-  }
+    ]
+  );
+
+  return user.populate('favorites.songId');
 };
 
 module.exports = {
-  getUserRecentSongsInDb,
-  deleteFavoritesAndHistoryForAllUsersInDb,
   getUserByIdFromDb,
   saveUserToDb,
-  getUserHistoryInDb,
   getFavoriteSongIdsFromDb,
   getUserFavorites,
   addSongToFavorites,

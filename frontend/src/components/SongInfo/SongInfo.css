@@ -7,32 +7,9 @@
   border-radius: 0.5rem;
   max-width: 28rem;
   transform: translateY(0);
-  transition: transform 0.3s ease, opacity 1s, transform 1s;
+  transition: transform 0.3s ease, opacity 0.3s ease;
   z-index: 2147483646;
   width: calc(100% - 4rem); /* Prevents overflow on small screens */
-}
-
-@media (max-width: 768px) and (orientation: portrait) {
-  .song-info-container {
-    width: 100%;
-    max-height: unset;
-    overflow: hidden;
-    zoom: 0.90;
-  }
-}
-
-
-@media (max-width: 768px), (max-width: 1024px) and (orientation: landscape) {
-  .song-info-container {
-    width: auto;
-    max-width: 28rem; 
-    z-index: 10;
-  }
-  :fullscreen{
-    z-index: 10; /* Keep z-index low on mobile fullscreen */
-    bottom: 7rem;
-  }
-  
 }
 
 .song-info-container.visible {
@@ -44,6 +21,7 @@
 .song-info-container.hidden {
   opacity: 0;
   transform: translateY(1rem);
+  pointer-events: none;
 }
 
 .song-info-content {
@@ -72,11 +50,13 @@
 .song-artist {
   color: #d1d5db;
   font-size: 1.125rem;
+  overflow-wrap: anywhere;
 }
 
 .song-composer {
   color: #d1d5db;
   font-size: 1.125rem;
+  overflow-wrap: anywhere;
 }
 
 .song-metadata {
@@ -100,6 +80,7 @@
 
 .metadata-value {
   color: #d1d5db;
+  overflow-wrap: anywhere;
 }
 
 .upcoming-songs {
@@ -139,6 +120,7 @@
 .queue-title {
   font-weight: 600;
   color: white;
+  overflow-wrap: anywhere;
 }
 
 .queue-artist {
@@ -178,4 +160,75 @@
 .later-song:hover {
   background-color: rgba(46, 48, 51, 0.7); /* Gray-400 tone on hover */
   cursor: pointer;
+}
+
+@media (max-width: 767px) and (orientation: portrait) {
+  .player-container > .song-info-container {
+    position: relative;
+    inset: auto;
+    width: 100%;
+    max-width: none;
+    max-height: none;
+    overflow: visible;
+    box-sizing: border-box;
+    padding: 0.875rem;
+    border: 1px solid rgba(148, 163, 184, 0.18);
+    border-radius: 0.75rem;
+    z-index: auto;
+  }
+
+  .player-container > .song-info-container.hidden {
+    opacity: 1;
+    transform: none;
+    pointer-events: auto;
+  }
+
+  .player-container > .song-info-container .song-info-content {
+    gap: 0.75rem;
+  }
+
+  .player-container > .song-info-container .song-title {
+    font-size: 1.125rem;
+    line-height: 1.4;
+  }
+
+  .player-container > .song-info-container .song-artist,
+  .player-container > .song-info-container .song-composer {
+    font-size: 0.95rem;
+  }
+
+  .player-container > .song-info-container .song-metadata {
+    margin-top: 0.4rem;
+  }
+
+  .player-container > .song-info-container .upcoming-songs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem;
+    margin-top: 0;
+  }
+
+  .player-container > .song-info-container .next-song,
+  .player-container > .song-info-container .later-song {
+    min-width: 0;
+    padding: 0.625rem;
+  }
+
+  .player-container > .song-info-container .queue-title {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-height: 1.35;
+  }
+
+  :fullscreen .song-info-container,
+  :-webkit-full-screen .song-info-container,
+  :-ms-fullscreen .song-info-container {
+    position: fixed;
+    inset: auto 0.75rem calc(6.5rem + env(safe-area-inset-bottom));
+    width: auto;
+    max-width: none;
+    z-index: 10;
+  }
 }

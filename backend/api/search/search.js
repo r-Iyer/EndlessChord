@@ -1,19 +1,18 @@
-require('dotenv').config();
 const express = require('express');
-const { requireAuth } = require('../../utils/authUtils');
+const { optionalAuth } = require('../../utils/authUtils');
 const { handleError, sendResponse } = require('../../utils/handlerUtils');
 const { addAISuggestionsIfNeeded } = require('../../utils/aiUtils');
 const { parseExcludeIds } = require('../../utils/songUtils');
 const { searchSongsWithPostProcessing } = require('../../utils/searchUtils');
 const { MINIMUM_SONG_COUNT } = require('../../config/constants');
-const { addFavoriteStatus } = require('../../utils/userUtils');
+const { loadFavoriteSongIds, withFavoriteStatus } = require('../../utils/userUtils');
 const { createChannelWithSearchQuery } = require('../../utils/channelUtils.js');
 const logger = require('../../utils/loggerUtils');
 
 const router = express.Router();
 
-router.get('/', requireAuth, addFavoriteStatus, async (req, res) => {
-  const { q: searchQuery, excludeIds: excludeIdsParam, source: source } = req.query;
+router.get('/', optionalAuth, loadFavoriteSongIds, async (req, res) => {
+  const { q: searchQuery, excludeIds: excludeIdsParam, source } = req.query;
   logger.info(`[ROUTE] GET /api/search — Query: ${searchQuery}`);
   logger.info(`[ROUTE] GET /api/search — source: ${source}`);
 
@@ -39,16 +38,20 @@ router.get('/', requireAuth, addFavoriteStatus, async (req, res) => {
       
       const existingVideoIds = [...excludeIds, ...songs.map(s => s.videoId)];
 
-      let { songs: updatedSongs } = await addAISuggestionsIfNeeded(songs, searchChannel, existingVideoIds, source, req.user?.id, null);
-      //updatedSongs = sortSongsBySearchRelevance(updatedSongs, searchQuery);
+      let { songs: updatedSongs } = await addAISuggestionsIfNeeded(
+        songs,
+        searchChannel,
+        existingVideoIds,
+        source
+      );
       songs = updatedSongs;
     }
     
     logger.info(`[ROUTE] GET /api/search — Returning ${songs.length} songs for query "${searchQuery}"`);
     
-    sendResponse(res, songs);
+    sendResponse(res, withFavoriteStatus(songs, res.locals.favoriteSongIds));
   } catch (error) {
-    handleError(res, error, '/api/search');
+    handleError(res, error, '/api/search', error.statusCode || 500);
   }
 });
 

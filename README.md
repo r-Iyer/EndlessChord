@@ -2,7 +2,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 ![React](https://img.shields.io/badge/React-18.2-blue)
-![Node.js](https://img.shields.io/badge/Node.js-20-green)
+![Node.js](https://img.shields.io/badge/Node.js-22-green)
 
 **Endless Chord** provides an immersive, TV-style audio-visual streaming experience. This modern web application offers a continuous, endless stream of curated music channels, powered by YouTube and enhanced with intelligent, AI-driven recommendations. Dive into a seamless world of music and video discovery, presented through a sleek and intuitive interface designed for non-stop, ad-free enjoyment across all your devices.
 
@@ -18,7 +18,7 @@
 | 🔁 **Uninterrupted Playback** | Your personal soundtrack never stops. Tracks flow seamlessly one after another, with intuitive controls to skip or revisit songs. |
 | 🎚 **Elegant & Adaptive Controls** | A minimalist UI that stays out of your way. Controls for playback, volume, and progress intelligently appear when needed and fade away to keep the focus on the content. |
 | 🔍 **Universal Smart Search** | Instantly find any track, artist, album, or composer. Our powerful search delves deep into our extensive music library to bring you exactly what you're looking for. |
-| 🤖 **AI-Powered Discovery** | Let Google's Gemini AI be your personal DJ. Receive tailored recommendations based on your listening habits and discover your next favorite song. |
+| 🤖 **AI-Powered Discovery** | Gemini-backed discovery adds fresh tracks while global completion, skip, recency, and favorite signals rank the queue. |
 | ❤️ **Personalized Favorites** | Found a gem? Save it to your personal collection with a single click. Registered users can build a library of their most-loved tracks for easy access. |
 | 🔐 **Seamless Authentication** | A secure and flexible login system. Choose to sign up, log in, or continue as a guest to explore the platform's core features. |
 | 🎵 **Song Card** | Enjoy a beautifully framed, clickable song card showcasing the current track’s title, album, artist, composer, release year, and genre, with gentle previews of the tunes coming up. |
@@ -31,7 +31,7 @@
 
 Before you begin, ensure you have the following installed and configured:
 
--   **Node.js**: Version 18 or higher
+-   **Node.js**: Version 20.19 or higher, or 22.12 or higher
 -   **MongoDB Atlas**: A free or paid account
 -   **Google Gemini API Key**: For enabling AI recommendations
 
@@ -67,11 +67,17 @@ Before you begin, ensure you have the following installed and configured:
     ```bash
     cd ../frontend
     npm install
-    npm start
+    npm run dev
     ```
 
 4.  **Launch the App**
     Open your browser and navigate to `http://localhost:3000` to see Endless Chord in action!
+
+    ### Project structure
+
+    - `backend/api/` defines HTTP routes; `backend/helpers/` contains database operations; `backend/utils/` contains shared recommendation, authentication, and response logic.
+    - `frontend/src/components/` contains UI; `frontend/src/hooks/` coordinates app behavior; `frontend/src/services/` owns API requests.
+    - Run backend checks with `cd backend && npm test`; build the frontend with `cd frontend && npm run build`.
 
 ---
 
@@ -112,14 +118,49 @@ Endless Chord can be compiled into a native Android APK for a dedicated mobile e
 
 ---
 
+## 🔌 AI Song Discovery API
+
+Fetch a new set of AI-generated recommendations for a channel without selecting tracks first from MongoDB:
+
+```bash
+curl.exe -X POST "http://localhost:5000/api/songs/ai/687254816f34c4a9000e6316" ^
+  -H "Content-Type: application/json" ^
+  -H "X-Guest-Mode: true" ^
+  --data-binary "{\"count\":1,\"excludeIds\":[]}"
+```
+
+`channelId` is the MongoDB channel ID. `count` is the number of songs to return (integer from 1 to 50; defaults to 20). The backend makes one Gemini request for that count plus a fixed two-track buffer, resolves YouTube videos, filters duplicates, and returns up to the requested count. It does not retry or switch models. `excludeIds` is an optional array of YouTube video IDs filtered after lookup.
+
+PowerShell:
+
+```powershell
+$body = @{
+  count = 1
+  excludeIds = @()
+} | ConvertTo-Json
+
+Invoke-RestMethod `
+  -Uri "http://localhost:5000/api/songs/ai/687254816f34c4a9000e6316" `
+  -Method Post `
+  -ContentType "application/json" `
+  -Headers @{ "X-Guest-Mode" = "true" } `
+  -Body $body
+```
+
+The endpoint uses `gemini-3.5-flash-lite` only, with no model fallback or retry. Configure `GOOGLE_GENAI_API_KEY` in the backend environment.
+
+Before deploying the unique `videoId` index, stop the backend, back up the database, and run `npm run migrate:song-video-ids -- --apply` from `backend`. Running the command without `--apply` only reports existing duplicates.
+
+---
+
 ## 🛠 Technology Stack
 
 | Category | Technology |
 | :--- | :--- |
-| **Frontend** | React, Redux Toolkit, Tailwind CSS |
+| **Frontend** | React 18, Vite, Tailwind CSS |
 | **Backend** | Node.js, Express.js |
 | **Database** | MongoDB Atlas |
-| **Services** | Firebase Authentication, Google Gemini API, YouTube API |
+| **Services** | JWT Authentication, Google Gemini API, YouTube search |
 | **Mobile** | Capacitor |
 
 ---
@@ -137,7 +178,7 @@ Endless Chord can be compiled into a native Android APK for a dedicated mobile e
 ### User Features
 -   **Authentication**: Sign up or log in using email/password to access all features. You can also `Continue as a guest` for limited features.
 -   **Favorites**: While a track is playing, click the ♡ icon to add it to your personal collection. Access your saved favorites from the user menu.
--   **AI Recommendations**: Discover new tracks suggested by our AI under each channel, tailored specifically to your listening history.
+-   **AI Recommendations**: Discover AI-suggested tracks when a channel’s database queue needs more songs. Replay ranking uses global completion, skip, favorite, and recency signals rather than personal listening history.
 -   **Song Card**: View an elegantly framed card displaying the current track’s title, album, artist, composer, release year, and genre, with subtle previews of what's coming next and later.
 
 ---

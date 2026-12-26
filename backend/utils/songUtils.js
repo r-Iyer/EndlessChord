@@ -1,11 +1,13 @@
 const { Song } = require('../models/Song');
-const { getSongsWithExclusionsFromDb, getSongByVideoIdFromDb, saveSongToDb, updateSongInDb } = require('../helpers/songHelpers');
+const { getSongsWithExclusionsFromDb } = require('../helpers/songHelpers');
 const logger = require('./loggerUtils');
-const { INITIAL_LOAD, INITIAL_SONG_COUNT, SONG_PATH, DEFAULT_SONG_COUNT, NEW_SONG_RATIO } = require('../config/constants');
-const { getUserHistoryInDb } = require('../helpers/userHelpers');
+const { INITIAL_LOAD, INITIAL_SONG_COUNT, DEFAULT_SONG_COUNT, SONG_PATH, RECOMMENDATION_DAYS, RECOMMENDATION_WEIGHTS } = require('../config/constants');
 
 // Parse exclude IDs safely
 const parseExcludeIds = (excludeIdsParam) => {
+  if (Array.isArray(excludeIdsParam)) {
+    return excludeIdsParam.filter(Boolean);
+  }
   try {
     return excludeIdsParam ? JSON.parse(excludeIdsParam) : [];
   } catch (error) {
@@ -38,55 +40,42 @@ const getSongsWithExclusions = async (channel, excludeIds, source, entity) => {
   return songs;
 };
 
-const selectSongsFromHistory = async (songs, userId, excludeIds) => {
-  // 1. Get user history
-  const rawHistory = await getUserHistoryInDb(userId);
-  
-  // 2. Extract and filter song IDs from history
-  const excludeSet = new Set(excludeIds.map(id => id.toString()));
-  const historySongIds = new Set(
-    rawHistory
-    .map(h => h.songId.toString())
-    .filter(id => !excludeSet.has(id))
-  );
-  
-  // 3. Split songs into new and old
-  const newSongs = [];
-  const oldSongs = [];
-  
-  for (const song of songs) {
-    const id = song._id.toString();
-    if (historySongIds.has(id)) {
-      oldSongs.push(song);
-    } else {
-      newSongs.push(song);
-    }
-  }
-  
-  // 4. Calculate targets
-  const newTarget = Math.floor(DEFAULT_SONG_COUNT * NEW_SONG_RATIO);
-  const oldTarget = DEFAULT_SONG_COUNT - newTarget;
-  
-  let selectedNewSongs = newSongs;
-  let selectedOldSongs = [];
-  
-  if (newSongs.length >= newTarget) {
-    selectedNewSongs = shuffle(newSongs).slice(0, newTarget);
-    selectedOldSongs = shuffle(oldSongs).slice(0, oldTarget);
-  } else {
-    const remaining = DEFAULT_SONG_COUNT - selectedNewSongs.length;
-    const maxOldAllowed = Math.floor(DEFAULT_SONG_COUNT * (1 - NEW_SONG_RATIO));
-    const oldFillCount = Math.min(remaining, maxOldAllowed);
-    selectedOldSongs = shuffle(oldSongs).slice(0, oldFillCount);
-  }
-  
-  const combined = [...selectedNewSongs, ...selectedOldSongs];
-  
+const rankSongsGlobally = (songs, limit = DEFAULT_SONG_COUNT) => {
+  const now = Date.now();
+  const ranked = (songs || []).map((song) => {
+    const plain = song.toObject ? song.toObject() : { ...song };
+    const lastPlayed = plain.lastPlayed ? new Date(plain.lastPlayed).getTime() : 0;
+    const elapsedDays = lastPlayed ? Math.max(0, (now - lastPlayed) / 86400000) : 999;
+
+    let recencyWeight = 1;
+    if (elapsedDays <= RECOMMENDATION_DAYS.RECENT) recencyWeight = 0.25;
+    else if (elapsedDays <= RECOMMENDATION_DAYS.SHORT_TERM) recencyWeight = 0.45;
+    else if (elapsedDays <= RECOMMENDATION_DAYS.MEDIUM_TERM) recencyWeight = 0.70;
+    else if (elapsedDays < 14) recencyWeight = 0.85;
+
+    const completedCount = Number(plain.completedCount || 0);
+    const skippedCount = Number(plain.skippedCount || 0);
+    const favoriteCount = Number(plain.favoriteCount || 0);
+
+    const completedBoost = completedCount > 0
+      ? RECOMMENDATION_WEIGHTS.COMPLETED * Math.min(completedCount, 5)
+      : 0;
+    const skippedPenalty = skippedCount > completedCount
+      ? RECOMMENDATION_WEIGHTS.SKIPPED * Math.min(skippedCount - completedCount, 5)
+      : 0;
+    const favoriteBoost = favoriteCount > 0
+      ? RECOMMENDATION_WEIGHTS.FAVORITE * Math.min(favoriteCount, 5)
+      : 0;
+
+    const score = recencyWeight + completedBoost - skippedPenalty + favoriteBoost;
+    return { song: plain, score: Math.max(0.05, score) };
+  });
+
+  ranked.sort((a, b) => b.score - a.score);
+  const selected = ranked.slice(0, limit).map(({ song }) => song);
   return {
-    songs: combined,
-    remainingToFill: DEFAULT_SONG_COUNT - combined.length,
-    selectedNewSongs,
-    selectedOldSongs,
+    songs: selected,
+    remainingToFill: Math.max(0, limit - selected.length),
   };
 };
 
@@ -104,24 +93,37 @@ const shuffle = (arr) => {
 * merging in genres & languages.
 */
 const upsertSuggestionSong = async (suggestion, baseGenres, baseLangs) => {
-  // Appending new Genre and Language
+  if (!suggestion?.videoId) {
+    throw new Error('Cannot save an AI suggestion without a YouTube video ID');
+  }
+
   const suggestionGenres = extractSuggestionGenres(suggestion.genre);
   const suggestionLangs = extractSuggestionLangs(suggestion.language);
-  
-  let song = await getSongByVideoIdFromDb(suggestion.videoId);
-  if (!song) {
-    song = new Song({
-      ...suggestion,
-      genre: [...new Set([...baseGenres, ...suggestionGenres])],
-      language: [...new Set([...baseLangs, ...suggestionLangs])],
-    });
-    await saveSongToDb(song);
-  } else {
-    await updateSongInDb(suggestion.videoId, suggestionGenres, suggestionLangs);
-    song = await getSongByVideoIdFromDb(suggestion.videoId);
-  }
-  
-  return song;
+  const genre = [...new Set([...baseGenres, ...suggestionGenres])];
+  const language = [...new Set([...baseLangs, ...suggestionLangs])];
+
+  return Song.findOneAndUpdate(
+    { videoId: suggestion.videoId },
+    {
+      $setOnInsert: {
+        videoId: suggestion.videoId,
+        title: suggestion.title,
+        artist: suggestion.artist,
+        composer: suggestion.composer,
+        album: suggestion.album || 'Unknown',
+        year: suggestion.year,
+        playCount: 0,
+        completedCount: 0,
+        skippedCount: 0,
+        favoriteCount: 0,
+      },
+      $addToSet: {
+        genre: { $each: genre },
+        language: { $each: language },
+      },
+    },
+    { upsert: true, returnDocument: 'after' }
+  );
 };
 
 /**
@@ -155,6 +157,6 @@ module.exports = {
   parseExcludeIds,
   getSongsWithExclusions,
   upsertSuggestionSong,
-  selectSongsFromHistory,
+  rankSongsGlobally,
   shuffle
 };

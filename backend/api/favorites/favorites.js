@@ -1,15 +1,13 @@
-require('dotenv').config();
 const express = require('express');
 const { handleError, sendResponse } = require('../../utils/handlerUtils');
-const { requireAuth } = require('../../utils/authUtils');
+const { requireUser } = require('../../utils/authUtils');
 const { getUserFavorites, addSongToFavorites, removeSongFromFavorites } = require('../../helpers/userHelpers')
-const { addFavoriteStatus } = require('../../utils/userUtils');
 const logger = require('../../utils/loggerUtils');
 
 const router = express.Router();
 
 // Add to favorites
-router.post('/', requireAuth, async (req, res) => {
+router.post('/', requireUser, async (req, res) => {
   logger.info('[ROUTE] POST /api/favorites');
   
   try {
@@ -30,7 +28,7 @@ router.post('/', requireAuth, async (req, res) => {
 });
 
 // Remove from favorites
-router.delete('/:songId', requireAuth, async (req, res) => {
+router.delete('/:songId', requireUser, async (req, res) => {
   logger.info(`[ROUTE] DELETE /api/favorites/${req.params.songId}`);
   
   try {
@@ -50,16 +48,10 @@ router.delete('/:songId', requireAuth, async (req, res) => {
 });
 
 // Get favorites
-router.get('/', requireAuth, addFavoriteStatus, async (req, res) => {
+router.get('/', requireUser, async (req, res) => {
   logger.info('[ROUTE] GET /api/favorites');
   try {
-    const userId = req.user?.id;
-    if (!userId) {
-      logger.warn('[WARN] Unauthorized access to favorites');
-      return sendResponse(res, { error: 'User not authenticated' }, 401);
-    }
-
-    const favorites = await getUserFavorites(userId);
+    const favorites = await getUserFavorites(req.user.id);
 
     if (!favorites) {
       logger.warn('[WARN] Favorites not found or empty for user:', userId);
@@ -68,7 +60,7 @@ router.get('/', requireAuth, addFavoriteStatus, async (req, res) => {
 
     logger.info(`[ROUTE] GET /api/favorites — Returning ${favorites.length} songs`);
 
-    sendResponse(res, favorites);
+    sendResponse(res, favorites.map((song) => ({ ...song, isFavorite: true })));
   } catch (error) {
     logger.error('[Favorites Error]', error);
     handleError(res, error, '/api/favorites');

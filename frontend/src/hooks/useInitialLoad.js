@@ -1,31 +1,14 @@
-import { useEffect, useRef } from 'react';
-import authService from '../services/authService';
+import { useCallback, useEffect, useRef } from 'react';
 import { fetchChannels } from '../services/channelService';
 import { getAlbums } from '../services/albumService.js';
 import { getSongById } from '../services/songService.js';
 import { DEFAULT_CHANNEL } from '../constants/constants';
 
 /**
-* Hook to perform initial data load once the user is authenticated (or allowed as guest).
-*
-* Responsibilities:
-* 1. Wait until authentication check is complete and user is either authenticated or allowed as guest.
-* 2. Fetch the list of all channels from the backend.
-* 3. If authenticated, also fetch the list of albums (playlists).
-* 4. Populate `setChannels` and `setAlbums` with the results.
-* 5. If there is a search query in the URL, trigger `handleSearch`.
-* 6. Otherwise, look for a `?channel=<slug>` param in the URL:
-*    - If it matches a channel (by slugified name), select that channel.
-*    - Else, if it matches an album ID, select that album.
-*    - If neither, default to the channel named "Hindi Latest" if available, else the first channel.
-* 7. Handles both channels and albums selection via `currentSelection`.
-* 8. Prevents race conditions by cancelling updates if the component unmounts.
-*/
+ * Loads initial channels, albums, and URL-selected content.
+ * Stale requests cannot update state after a newer load or unmount.
+ */
 const useInitialLoad = ({
-  isAuthChecked,
-  allowGuestAccess,
-  currentSelection,
-  isLoading,
   setChannels,
   setAlbums,
   getSearchFromURL,
@@ -42,21 +25,31 @@ const useInitialLoad = ({
   fetchSearchResults
 }) => {
   const hasLoadedRef = useRef(false);
+  const mountedRef = useRef(false);
+  const loadIdRef = useRef(0);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      loadIdRef.current += 1;
+    };
+  }, []);
   
-  // Reset the flag on user change
   useEffect(() => {
     hasLoadedRef.current = false;
   }, [user]);
   
-  const loadInitialData = async () => {
-    if (hasLoadedRef.current) return; // 🔒 Prevent multiple triggers
+  const loadInitialData = useCallback(async () => {
+    if (hasLoadedRef.current) return;
     hasLoadedRef.current = true;
-    
-    let mounted = true;
+    const loadId = ++loadIdRef.current;
+    const isCurrentLoad = () => mountedRef.current && loadIdRef.current === loadId;
     
     // Read all URL params
     const params = new URLSearchParams(window.location.search);
     const urlSongId = params.get('songId');
+    const isSharedSong = params.get('shared') === '1';
     const urlChannelOrAlbum = params.get('channel');
     const urlSearchQuery = getSearchFromURL();
     
@@ -68,10 +61,10 @@ const useInitialLoad = ({
       // Fetch channels and albums in parallel
       const [channels, albums] = await Promise.all([
         fetchChannels(),
-        authService.isAuthenticated() ? getAlbums() : Promise.resolve([]),
+        user?.email ? getAlbums() : Promise.resolve([]),
       ]);
       
-      if (!mounted) return;
+      if (!isCurrentLoad()) return;
       
       setChannels(channels || []);
       setAlbums(albums || []);
@@ -82,10 +75,10 @@ const useInitialLoad = ({
         return;
       }
       
-      // Handle songId if present
-      if (urlSongId) {
+      // Handle songId only for an explicit shared link
+      if (urlSongId && isSharedSong) {
         const song = await getSongById(urlSongId);
-        if (song && mounted) {
+        if (song && isCurrentLoad()) {
           // Immediately set currentSong for instant playback
           setCurrentSong(song);
           
@@ -94,88 +87,106 @@ const useInitialLoad = ({
           setQueue([]);
           
           // Start fetching queue and nextSong in the background (doesn't block playback)
-          (async () => {
-            // If channel param is present, fetch songs from that channel
-            if (urlChannelOrAlbum) {
-              const channel = channels.find(c => slugify(c.name) === slugify(urlChannelOrAlbum));
-              if (channel) {
-                const songs = await fetchSongsForChannel(channel._id);
-                const filtered = (songs || []).filter(s => s._id !== song._id);
-                if (mounted) {
-                  setQueue(filtered.slice(1));
-                  setNextSong(filtered.length > 0 ? filtered[0] : null);
-                  setCurrentSelection({ type: 'channel', channel, album: null });
+          void (async () => {
+            try {
+              if (urlChannelOrAlbum) {
+                const channel = channels.find(c => slugify(c.name) === slugify(urlChannelOrAlbum));
+                if (channel) {
+                  const songs = await fetchSongsForChannel(channel._id);
+                  const filtered = (songs || []).filter(s => s._id !== song._id);
+                  if (isCurrentLoad()) {
+                    setQueue(filtered.slice(1));
+                    setNextSong(filtered.length > 0 ? filtered[0] : null);
+                    setCurrentSelection({ type: 'channel', channel, album: null });
+                  }
+                  return;
+                }
+              }
+
+              if (urlSearchQuery) {
+                const searchSongs = await fetchSearchResults({
+                  query: urlSearchQuery,
+                  options: { excludeIds: [song.videoId] },
+                });
+                if (isCurrentLoad()) {
+                  setQueue(searchSongs || []);
+                  setNextSong((searchSongs && searchSongs[0]) || null);
+                  setCurrentSelection(null);
                 }
                 return;
               }
-            }
-            
-            // Else, fallback to search results if search exists
-            if (urlSearchQuery) {
-              const searchSongs = await fetchSearchResults({
-                query: urlSearchQuery,
-                options: { excludeIds: [song.videoId] },
-              });
-              if (mounted) {
-                setQueue(searchSongs || []);
-                setNextSong((searchSongs && searchSongs[0]) || null);
-                setCurrentSelection(null);
+
+              if (isCurrentLoad()) {
+                setQueue([]);
+                setNextSong(null);
               }
-              return;
-            }
-            
-            // Final fallback: empty queue
-            if (mounted) {
-              setQueue([]);
-              setNextSong(null);
+            } catch (error) {
+              if (isCurrentLoad() && error?.name !== 'AbortError' && error?.code !== 'ERR_CANCELED') {
+                console.error('Shared song queue load failed:', error);
+              }
             }
           })();
-          
-          setIsLoading(false);
+
           return;
         } else {
           console.warn('Invalid or missing songId in URL, skipping to default channel/album');
           // Do NOT return — continue to fetch regular song list
         }
       }
-      
+
       // Handle direct channel or album selection
       let foundChannel = null;
       let foundAlbum = null;
-      
+
       if (urlChannelOrAlbum) {
         foundChannel = channels.find(c => slugify(c.name) === slugify(urlChannelOrAlbum));
         if (!foundChannel) {
           foundAlbum = albums.find(a => a._id === urlChannelOrAlbum);
         }
       }
-      
+
       if (foundChannel) {
         await selectChannel(foundChannel._id);
-        setCurrentSelection({ type: 'channel', channel: foundChannel, album: null });
+        if (isCurrentLoad()) {
+          setCurrentSelection({ type: 'channel', channel: foundChannel, album: null });
+        }
       } else if (foundAlbum) {
         await selectAlbum(foundAlbum);
-        setCurrentSelection({ type: 'album', channel: null, album: foundAlbum });
+        if (isCurrentLoad()) {
+          setCurrentSelection({ type: 'album', channel: null, album: foundAlbum });
+        }
       } else {
-        // Default to Hindi Latest or first channel
-        const defaultChannel =
-        channels.find(c => c.name === DEFAULT_CHANNEL) || channels[0];
+        const defaultChannel = channels.find(c => c.name === DEFAULT_CHANNEL) || channels[0];
         if (defaultChannel) {
           await selectChannel(defaultChannel._id);
-          setCurrentSelection({ type: 'channel', channel: defaultChannel, album: null });
+          if (isCurrentLoad()) {
+            setCurrentSelection({ type: 'channel', channel: defaultChannel, album: null });
+          }
         }
       }
     } catch (err) {
-      if (err?.code === 'ERR_CANCELED') {
-        console.warn('Initial load cancelled:', err.message);
-        return;
+      if (isCurrentLoad() && err?.code !== 'ERR_CANCELED') {
+        console.error('Initial load failed:', err);
       }
-      console.error('Initial Load Error:', err);
+    } finally {
+      if (isCurrentLoad()) setIsLoading(false);
     }
-    
-    // Cleanup to prevent updates after unmount
-    return () => { mounted = false; };
-  };
+  }, [
+    fetchSearchResults,
+    fetchSongsForChannel,
+    getSearchFromURL,
+    handleSearch,
+    selectAlbum,
+    selectChannel,
+    setAlbums,
+    setChannels,
+    setCurrentSelection,
+    setCurrentSong,
+    setIsLoading,
+    setNextSong,
+    setQueue,
+    user,
+  ]);
   
   return { loadInitialData };
 };

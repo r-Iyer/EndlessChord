@@ -3,6 +3,7 @@ import SearchBar from '../SearchBar/SearchBar';
 import UserProfile from '../UserProfile/UserProfile';
 import ChannelSelector from '../ChannelSelector/ChannelSelector';
 import LanguageDropdown from '../LanguageDropdown/LanguageDropdown';
+import { Heart } from 'lucide-react';
 															
 import './Header.css';
 import useChannelAlbumHandlers from '../../hooks/useChannelAlbumHandlers';
@@ -70,14 +71,27 @@ export default function Header({
     <div className="header-container" onKeyDown={handleKeyDown}>
     <div className="layout-column-gap">
     {/* Top row: Search Bar, Language Filter, and User Profile */}
-    <div className="flex gap-4 items-center">
-    <div className="flex-1">
+    <div className="header-top-row">
+    <div className="header-search">
     <SearchBar
     onSearch={handleSearch}
     searchQuery={searchQuery}
     className="full-width"
     />
     </div>
+    <button
+      type="button"
+      className="header-favorites-button"
+      onClick={() => {
+        clearSearch();
+        playFavorites();
+      }}
+      aria-label="Play favorites"
+      disabled={!user}
+    >
+      <Heart size={18} fill="currentColor" />
+      <span>Favorites</span>
+    </button>
     <LanguageDropdown
     languages={languages}
     selectedValue={languageFilter}

@@ -69,6 +69,7 @@ const handleShare = async (e) => {
   const url = new URL(window.location.href);
   if (currentSong?.videoId) {
     url.searchParams.set('songId', currentSong.videoId);
+    url.searchParams.set('shared', '1');
   }
 
   const songTitle = currentSong?.title?.trim() || 'Listen to this song';

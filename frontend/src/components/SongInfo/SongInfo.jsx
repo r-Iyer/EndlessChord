@@ -3,20 +3,35 @@ import "./SongInfo.css";
 
 export default function SongInfo({ song, nextSong, laterSong, visible, onNext, onLater }) {
   const [showNext, setShowNext] = useState(false);
+  const [isMobilePortrait, setIsMobilePortrait] = useState(
+    () => window.innerWidth < 768 && window.innerHeight > window.innerWidth
+  );
 
   const nextRef = useRef(null);
   const laterRef = useRef(null);
 
-  const isMobilePortrait = window.innerWidth <= 768 && window.innerHeight > window.innerWidth;
-  if (isMobilePortrait) visible = true;
+  useEffect(() => {
+    const updateViewportMode = () => {
+      setIsMobilePortrait(window.innerWidth < 768 && window.innerHeight > window.innerWidth);
+    };
+
+    window.addEventListener('resize', updateViewportMode);
+    window.addEventListener('orientationchange', updateViewportMode);
+    return () => {
+      window.removeEventListener('resize', updateViewportMode);
+      window.removeEventListener('orientationchange', updateViewportMode);
+    };
+  }, []);
+
+  const shouldShowInfo = visible || isMobilePortrait;
 
   useEffect(() => {
     setShowNext(false);
-    if (visible && (nextSong || laterSong)) {
+    if (shouldShowInfo && (nextSong || laterSong)) {
       const timer = setTimeout(() => setShowNext(true), 200);
       return () => clearTimeout(timer);
     }
-  }, [visible, nextSong, laterSong]);
+  }, [shouldShowInfo, nextSong, laterSong]);
 
   if (!song) return null;
 
@@ -35,7 +50,7 @@ export default function SongInfo({ song, nextSong, laterSong, visible, onNext, o
   };
 
   return (
-    <div className={`song-info-container ${visible ? "visible" : "hidden"}`}>
+    <div className={`song-info-container ${shouldShowInfo ? "visible" : "hidden"}`}>
       <div className="song-info-content">
         {/* Current Song Info */}
         <div className="current-song">

@@ -2,31 +2,10 @@ import { useCallback, useRef, useEffect } from 'react';
 import { cancelSearch } from '../services/searchService';
 
 /**
- * Custom hook to handle channel selection and URL synchronization.
- *
- * @param {Function} setUserInteracted - Marks that the user interacted (e.g., clicked).
- * @param {Function} setBackendError - Flags when a backend error occurs.
- * @param {Function} setIsPlaying - Toggles playback state.
- * @param {Function} setCurrentSong - Sets the currently playing song.
- * @param {Function} setNextSong - Sets the next song in the queue.
- * @param {Function} setQueue - Sets the remaining song queue.
- * @param {Function} setHistory - Clears or updates play history when channel changes.
- * @param {Function} setIsLoading - Toggles loading state for channel changes.
- * @param {Function} setIsFetchingSongs – Setter to toggle isFetchingSongs.
- * @param {Function} setCurrentSelection - Updates the current selection object.
- * @param {Function} fetchChannelById - Async function to fetch channel by its ID or name.
- * @param {Function} fetchSongsForChannel - Async function to fetch songs given a channel ID.
- * @param {Object|null} currentSelection - The current selection object containing type, channel, album.
- * @param {Array<Object>} channels - List of all available channels (may include { _id, name, ... }).
- *
- * @returns {Object} 
- *   - setChannelNameInURL: (channelName: string) => void  
- *       Updates the browser URL to include `?channel=<channel-name>`.  
- *   - selectChannel: async (channelIdOrName: string) => void  
- *       Orchestrates selecting a channel by ID or slugified name:  
- *       resets relevant UI state, fetches channel data and songs, updates state, handles errors.
+ * Handles channel selection, request cancellation, and URL synchronization.
+ * @param {Object} options - Channel data, fetchers, and playback state setters.
  */
-export default function useChannelHandlers(
+export default function useChannelHandlers({
   setUserInteracted,
   setBackendError,
   setIsPlaying,
@@ -39,9 +18,8 @@ export default function useChannelHandlers(
   setCurrentSelection,
   fetchChannelById,
   fetchSongsForChannel,
-  currentSelection,
-  channels
-) {
+  channels,
+}) {
   const callIdRef = useRef(0);
   const abortControllerRef = useRef(null);
 
@@ -54,10 +32,6 @@ export default function useChannelHandlers(
     };
   }, []);
 
-  /**
-   * Updates the browser's URL query string to include or remove the `channel` parameter.
-   * If `channelName` is falsy, removes the parameter entirely.
-   */
   const setChannelNameInURL = useCallback((channelName) => {
     const params = new URLSearchParams(window.location.search);
 
@@ -74,22 +48,6 @@ export default function useChannelHandlers(
     window.history.replaceState({}, '', newUrl);
   }, []);
 
-  /**
-   * Handles user-initiated channel selection.
-   *
-   * 1. Marks that the user interacted and resets any previous error flags.
-   * 2. Stops playback and clears current song/queue/history.
-   * 3. Sets a loading state while fetching channel data and songs.
-   * 4. Attempts to resolve `channelIdOrName` to a channel object:
-   *    - If `channels` list is non-empty and `channelIdOrName` isn't a 24-hex ID, tries matching by slugified name or _id.
-   *    - Otherwise, calls `fetchChannelById(channelIdOrName)`.
-   * 5. If the new channel is the same as `currentSelection.channel`, simply clears loading.
-   * 6. Updates URL, sets `currentSelection`, fetches songs via `fetchSongsForChannel`.
-   * 7. If songs exist, places the first in `currentSong`, second in `nextSong`, rest in `queue`.
-   *    If no songs, ensures playback is stopped and queue is empty.
-   * 8. On any error (network, missing channel, etc.), sets the backend error flag and resets playback state.
-   * 9. Finally, clears the loading flag.
-   */
   const selectChannel = useCallback(
     async (channelIdOrName) => {
       // Cancel any previous requests

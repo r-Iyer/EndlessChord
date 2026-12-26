@@ -11,14 +11,13 @@ const FavoriteButton = ({ song, user, onUpdate, setCurrentSong }) => {
   }, [song]);
 
   const handleToggleFavorite = async () => {
-
-  setCurrentSong((prev) =>
-    prev ? { ...prev, isFavorite: !prev.isFavorite } : prev
-  );
     if (!user || !song) return;
 
     const newFavoriteState = !isFavorite;
     setIsFavorite(newFavoriteState); // Optimistic
+    setCurrentSong((prev) =>
+      prev ? { ...prev, isFavorite: newFavoriteState } : prev
+    );
 
     try {
       if (newFavoriteState) {
@@ -29,6 +28,9 @@ const FavoriteButton = ({ song, user, onUpdate, setCurrentSong }) => {
       onUpdate?.();
     } catch (error) {
       setIsFavorite(!newFavoriteState); // rollback
+      setCurrentSong((prev) =>
+        prev ? { ...prev, isFavorite: !newFavoriteState } : prev
+      );
       console.error('Error updating favorite:', error);
     }
   };

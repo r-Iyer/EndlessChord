@@ -41,7 +41,6 @@ export default function VideoWithControls({
     >
       <VideoPlayer
         currentSong={currentSong}
-        isPlaying={isPlaying}
         isCCEnabled={isCCEnabled}
         onReady={onReady}
         onStateChange={onStateChange}

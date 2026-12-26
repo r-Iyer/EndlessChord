@@ -48,7 +48,6 @@ function isIframeLoaded(player) {
 *
 * Props:
 * - currentSong: object with videoId of the YouTube video to play
-* - isPlaying: boolean to play or pause video
 * - isCCEnabled: boolean to toggle closed captions
 * - onReady: callback for YouTube player ready event
 * - onStateChange: callback for player state changes
@@ -57,7 +56,6 @@ function isIframeLoaded(player) {
 */
 function VideoPlayer({
   currentSong,
-  isPlaying,
   isCCEnabled,
   onReady,
   onStateChange,
@@ -70,39 +68,10 @@ function VideoPlayer({
   const [isPlayerReady, setIsPlayerReady] = useState(false);
   const [showMutedBanner, setShowMutedBanner] = useState(false);
 
-  // Track whether the video is paused
-  const [isPaused, setIsPaused] = useState(false);
-
-  // Reset player ready, paused when videoId changes
+  // Reset player readiness when the video changes.
   useEffect(() => {
     setIsPlayerReady(false);
-    setIsPaused(false);
   }, [currentSong?.videoId]);
-
-  // Sync play/pause with isPlaying prop once player is ready
-  useEffect(() => {
-    if (
-      !isPlayerReady ||
-      !playerRef?.current ||
-      typeof playerRef?.current?.getPlayerState !== 'function'
-    ) return;
-
-    if (!isIframeLoaded(playerRef.current)) return;
-
-    try {
-      const state = playerRef.current?.getPlayerState();
-      // State -1 = unstarted, 5 = video cued, ignore those states
-      if (state !== -1 && state !== 5) {
-        if (isPlaying) {
-          playerRef.current.playVideo();
-        } else {
-          playerRef.current.pauseVideo();
-        }
-      }
-    } catch (error) {
-      console.warn('YouTube player state sync error:', error);
-    }
-  }, [isPlaying, isPlayerReady, playerRef]);
 
   /**
   * Unmute on any click, key press, or touch event
@@ -169,13 +138,12 @@ useEffect(() => {
     width: '100%',
     height: '100%',
     playerVars: {
-      autoplay: isFirstLoadRef.current ? 0 : 1,
+      autoplay: 1,
       controls: 0,
+      disablekb: 1,
       fs: 0,
-      modestbranding: 1,
       rel: 0,
       iv_load_policy: 3,
-      showinfo: 0,
       cc_load_policy: 1,
       ...(isFirestick ? {
         vq: 'default',
@@ -184,17 +152,12 @@ useEffect(() => {
       } : {})
     },
     host: 'https://www.youtube-nocookie.com'
-    // Must be there so that from second request, autoplay is enabled
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }), [currentSong?.videoId]);
 
   /**
   * Track pause state
   */
   const handleStateChange = (event) => {
-    const ytState = event.data;
-    if (ytState === 2) setIsPaused(true);
-    else if (ytState === 1 || ytState === 0) setIsPaused(false);
     if (typeof onStateChange === 'function') onStateChange(event);
   };
 
@@ -209,12 +172,6 @@ useEffect(() => {
       playerRef.current.mute();
       setShowMutedBanner(true);
       isFirstLoadRef.current = false;
-
-      try {
-        playerRef.current.playVideo();
-      } catch (error) {
-        console.warn('Primary autoplay failed:', error);
-      }
     }
 
     try {
@@ -268,7 +225,6 @@ useEffect(() => {
           iframeClassName="youtube-iframe"
         />
 
-        {isPaused && <div className="pause-mask" />}
       </div>
     </div>
   );

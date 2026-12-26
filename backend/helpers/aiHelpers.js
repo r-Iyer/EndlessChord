@@ -1,63 +1,50 @@
-const { MAX_RETRIES } = require('../config/constants');
 const { GoogleGenAI } = require("@google/genai");
 const logger = require('../utils/loggerUtils');
 
+const AI_MODEL = 'gemini-3.5-flash-lite';
+
 /**
- * Fetch AI recommendations from Gemini model with retries.
+ * Fetch and parse AI recommendations with a single Gemini request.
  * @param {string} recommendationPrompt - Prompt to send to AI model
  * @param {string} channelName - Name of the channel (for logging)
- * @returns {Promise<Array>} Parsed recommendations array or empty array on failure
+ * @returns {Promise<Array>} Parsed recommendations
  */
 const getAIRecommendationsGemini = async (recommendationPrompt, channelName) => {
-  try {
-    const ai = new GoogleGenAI({ apiKey: process.env.GOOGLE_GENAI_API_KEY });
-
-    for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
-      try {
-        logger.info(`[AI] Fetching suggestions for channel: ${channelName}, attempt ${attempt}`);
-
-        // Call AI model to generate content
-        const response = await ai.models.generateContent({
-          model: "gemini-2.5-flash",
-          contents: recommendationPrompt
-        });
-
-        const responseText = await response.text;
-
-        if (!responseText) {
-          logger.warn(`[AI] Empty response on attempt ${attempt}`);
-          continue;
-        }
-
-        const jsonMatch = responseText.match(/\[[\s\S]*\]/);
-
-        if (jsonMatch) {
-          try {
-            const parsedJson = JSON.parse(jsonMatch[0]);
-            logger.info(`[AI] Successfully parsed suggestions: ${parsedJson.length} items`);
-            return parsedJson;
-          } catch (jsonErr) {
-            logger.error('[AI] JSON parse error:', jsonErr);
-            // Proceed to next attempt
-          }
-        } else {
-          logger.error('[AI] No JSON array found in response');
-        }
-
-      } catch (err) {
-        logger.error(`[AI] Error fetching suggestions (attempt ${attempt}):`, err);
-      }
-
-      // Wait before retrying
-      await new Promise(resolve => setTimeout(resolve, 1000));
-    }
-
-  } catch (outerErr) {
-    logger.error('[AI] Unexpected error during AI recommendation process:', outerErr);
+  if (!process.env.GOOGLE_GENAI_API_KEY) {
+    const error = new Error('Google Gemini API key is not configured');
+    error.statusCode = 500;
+    throw error;
   }
 
-  // All retries failed
-  return [];
+  logger.info(`[AI] Fetching suggestions for channel: ${channelName} using ${AI_MODEL}`);
+  let response;
+  try {
+    const ai = new GoogleGenAI({ apiKey: process.env.GOOGLE_GENAI_API_KEY });
+    response = await ai.models.generateContent({
+      model: AI_MODEL,
+      contents: recommendationPrompt,
+      config: { responseMimeType: 'application/json' },
+    });
+  } catch (cause) {
+    logger.error(`[AI] Gemini request failed for channel ${channelName}:`, cause?.message || cause);
+    const error = new Error('Gemini recommendation request failed');
+    error.statusCode = 502;
+    throw error;
+  }
+
+  try {
+    const suggestions = JSON.parse(response.text);
+    if (!Array.isArray(suggestions)) {
+      throw new Error('Gemini response must be a JSON array');
+    }
+    logger.info(`[AI] Parsed suggestions: ${suggestions.length} items`);
+    return suggestions;
+  } catch (cause) {
+    logger.error(`[AI] Invalid JSON response for channel ${channelName}:`, cause);
+    const error = new Error('Gemini returned an invalid recommendation response');
+    error.statusCode = 502;
+    throw error;
+  }
 };
 
 module.exports = {

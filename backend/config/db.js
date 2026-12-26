@@ -15,8 +15,6 @@ const connectDB = async () => {
   if (!cached.promise) {
     logger.info('[INIT] Connecting to MongoDB...');
     cached.promise = mongoose.connect(process.env.MONGODB_URI, {
-      useNewUrlParser: true,
-      useUnifiedTopology: true,
       serverSelectionTimeoutMS: 30000,
       socketTimeoutMS: 60000,
     }).then((mongoose) => {

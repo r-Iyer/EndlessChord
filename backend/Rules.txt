@@ -1,43 +1,10 @@
+Song recommendation rules
 
-	I. Applying exclusions (RECENTLY_PLAYED_THRESHOLD) in all cases.
-
-	II. /songs:
-
-		1. Initial Load:
-			Both User & Guest:
-				a. Fetch Songs from DB.
-				b. Return only INITIAL_SONG_COUNT songs from DB and shuffling the results.
-				c. If song count is less than MINIMUM_SONG_COUNT, fetch suggestions from AI.
-				d. Return INITIAL_SONG_COUNT.
-
-		2. Subsequent Load:
-			User
-				a. Fetch songs from DB.
-				b. New songs not heard by user, but present in DB. (Maximum of (NEW_SONG_RATIO) * DEFAULT_SONG_COUNT).
-				c. Maximum of (1 - NEW_SONG_RATIO) * DEFAULT_SONG_COUNT already heard songs by user.
-				d. If still the total songs selected less than DEFAULT_SONG_COUNT, we will fetch suggestions from AI.
-				e. Lower cap - DEFAULT_SONG_COUNT. (In Both cases - Fetched from DB & when AI is triggered)
-				f. Upper cap - DEFAULT_SONG_COUNT. (In Both cases - Fetched from DB & when AI is triggered)
-			
-			Guest:
-				a. Fetch songs from DB.
-				b. If still the total songs selected less than DEFAULT_SONG_COUNT, we will fetch suggestions from AI.
-				c. Lower cap - DEFAULT_SONG_COUNT. (In Both cases - Fetched from DB & when AI is triggered)
-				d. Upper cap - DEFAULT_SONG_COUNT. (In Both cases - Fetched from DB & when AI is triggered)
-
-	III. /search:
-
-		1.Initial Load:
-			Both User & Guest:
-				a. Fetch Songs from DB.
-				b. Return Any Count of songs from DB if available.
-				c. If song count is less than MINIMUM_SONG_COUNT, fetch suggestions from AI.
-				d. Return INITIAL_SONG_COUNT if AI is triggered.
-
-		2. Subsequent Load:
-			Both User & Guest:
-				a. Fetch songs from DB. 
-				b. Return Any Count of songs from DB if available.
-				c. If song count is less than MINIMUM_SONG_COUNT, fetch suggestions from AI.
-				d. Lower cap - MINIMUM_SONG_COUNT when AI is triggered.
-				e. Upper cap - DEFAULT_SONG_COUNT when AI is triggered.
+1. Database songs are ranked globally using last-played time, completion/skip counts, and favorite count. The ranking is shared across users.
+2. The songs endpoint returns database results first. AI is requested only when the selected set needs more songs.
+3. Each AI-backed request makes one Gemini request with a two-candidate buffer. The model is gemini-3.5-flash-lite; there is no model fallback or retry.
+4. Candidate tracks are deduplicated by normalized artist/title before YouTube lookup and again by both artist/title and video ID afterward.
+5. Excluded YouTube video IDs are enforced in backend filtering; only known artist/title pairs are included in the AI prompt.
+6. AI-generated songs are resolved to YouTube video IDs and upserted. A unique videoId index is enabled by running the migration script after reviewing its dry-run output and backing up the database.
+7. Initial channel loads return up to INITIAL_SONG_COUNT songs. Later channel loads fill toward DEFAULT_SONG_COUNT when needed.
+8. Search results use database matches first and request AI candidates only when the result set is below MINIMUM_SONG_COUNT.

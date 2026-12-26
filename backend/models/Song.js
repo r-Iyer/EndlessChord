@@ -12,7 +12,20 @@ const songSchema = new mongoose.Schema({
   language:   [String],
   playCount:  { type: Number, default: 0 },
   lastPlayed: Date,
-});
+  completedCount: { type: Number, default: 0 },
+  skippedCount: { type: Number, default: 0 },
+  favoriteCount: { type: Number, default: 0 },
+  lastCompletedAt: Date,
+}, { autoIndex: false });
+
+songSchema.index(
+  { videoId: 1 },
+  {
+    unique: true,
+    name: 'videoId_unique',
+    partialFilterExpression: { videoId: { $type: 'string' } },
+  }
+);
 
 // 1) Attach a static to initialize your Atlas Search index
 songSchema.statics.initSearchIndex = async function() {

@@ -2,19 +2,20 @@
 const DEFAULT_SONG_COUNT = 20;
 const INITIAL_SONG_COUNT = 10;
 const MINIMUM_SONG_COUNT = 5;
-const MAX_RETRIES = 3;
 const NEW_SONG_RATIO = 0.4;
+const RECOMMENDATION_DAYS = {
+  RECENT: 1,
+  SHORT_TERM: 3,
+  MEDIUM_TERM: 7,
+};
+const RECOMMENDATION_WEIGHTS = {
+  COMPLETED: 0.18,
+  SKIPPED: 0.12,
+  FAVORITE: 0.25,
+};
 const CACHED_SONG_COUNT_LIMIT = 10;
 const CACHED_SONG_COUNT_RETURNED = 4;
 const SHUFFLE_SCORE_THRESHOLD = 2.5
-
-// JWT and auth
-const JWT_SECRET = process.env.JWT_SECRET || 'fallback-secret-key';
-const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || '100d';
-
-// Time thresholds
-const HOURS_FOR_RECENTLY_PLAYED = 36;
-const RECENTLY_PLAYED_THRESHOLD = new Date(Date.now() - HOURS_FOR_RECENTLY_PLAYED * 60 * 60 * 1000);
 
 // Path constants
 const SONG_PATH = "songs";
@@ -23,24 +24,32 @@ const INITIAL_LOAD = "initial";
 //AI Prompt
 
 const RECOMMENDATION_PROMPT_TEMPLATE = `
-You are a helpful music expert. I need recommendations for {{SONG_COUNT}} {{LANGUAGE}} music tracks 
-(description: {{DESCRIPTION}}). 
+Return exactly {{SONG_COUNT}} real, existing music tracks.
 
-Please span across the following genres: {{GENRES}}.
+Context:
+- Language: {{LANGUAGE}}
+- Genres: {{GENRES}}
+- Channel description: {{DESCRIPTION}}
+- Exclude these artist/title pairs: {{EXCLUDED_TRACKS}}
 
-You can suggest songs from any year or region.  
+Requirements:
+- Do not repeat an excluded track or duplicate artist/title pairs, including differences in punctuation or accents.
+- Return one object per distinct track.
+- Use official or commonly recognized artist releases.
+- Avoid live recordings, mashups, fan uploads, remixes, and covers unless requested.
+- Prefer a mix of years and artists.
+- Search query context, if provided: {{SEARCH_QUERY}}
 
-For each recommendation, provide **only** the following fields in a JSON array:
-
+Return JSON only, with no markdown or surrounding text:
 [
   {
-    "title": "Song Title",
-    "artist": "Artist Name",
-    "composer": "Composer Name",
-    "album": "Album Name",
-    "year": "Year",
-    "genre": "One of the above genres",
-    "language": "Language of the song"
+    "title": "Exact track title",
+    "artist": "Primary artist",
+    "composer": "Composer or empty string",
+    "album": "Official album or single title",
+    "year": "Four-digit year",
+    "genre": ["Genre"],
+    "language": "Language"
   }
 ]
 `;
@@ -49,13 +58,11 @@ module.exports = {
   DEFAULT_SONG_COUNT,
   INITIAL_SONG_COUNT,
   MINIMUM_SONG_COUNT,
-  MAX_RETRIES,
   NEW_SONG_RATIO,
+  RECOMMENDATION_DAYS,
+  RECOMMENDATION_WEIGHTS,
   CACHED_SONG_COUNT_LIMIT,
   CACHED_SONG_COUNT_RETURNED,
-  JWT_SECRET,
-  JWT_EXPIRES_IN,
-  RECENTLY_PLAYED_THRESHOLD,
   SONG_PATH,
   INITIAL_LOAD,
   SHUFFLE_SCORE_THRESHOLD,

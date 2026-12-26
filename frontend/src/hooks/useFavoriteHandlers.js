@@ -30,6 +30,7 @@ export const useFavoritesHandlers = (
   getFavorites,
   {
     setCurrentSelection,
+    setIsPlaying,
     setCurrentSong,
     setNextSong,
     setQueue,
@@ -89,10 +90,21 @@ export const useFavoritesHandlers = (
 
         // Now set new songs
         setCurrentSong(favSongs[0]);
+        setIsPlaying(false);
         setNextSong(favSongs[1] || null);
         setQueue(favSongs.slice(2));
 
         setUserInteracted(true);
+      } else {
+        setCurrentSelection({
+          type: 'channel',
+          channel: { name: 'Favorites', isVirtual: true },
+          album: null
+        });
+        setCurrentSong(null);
+        setIsPlaying(false);
+        setNextSong(null);
+        setQueue([]);
       }
 
     } catch (err) {
@@ -114,6 +126,7 @@ export const useFavoritesHandlers = (
   }, [
     getFavorites,
     setCurrentSelection,
+    setIsPlaying,
     setCurrentSong,
     setNextSong,
     setQueue,

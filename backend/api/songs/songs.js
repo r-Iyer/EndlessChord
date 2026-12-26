@@ -1,20 +1,40 @@
-require('dotenv').config();
 const express = require('express');
-const { addAISuggestionsIfNeeded } = require('../../utils/aiUtils');
+const { addAISuggestionsIfNeeded, getFreshAISuggestions } = require('../../utils/aiUtils');
 const { parseExcludeIds, getSongsWithExclusions } = require('../../utils/songUtils');
-const { requireAuth } = require('../../utils/authUtils');
+const { optionalAuth } = require('../../utils/authUtils');
 const { handleError, sendResponse } = require('../../utils/handlerUtils');
-const { addFavoriteStatus } = require('../../utils/userUtils');
+const { loadFavoriteSongIds, withFavoriteStatus } = require('../../utils/userUtils');
 const { getChannelsInDbById } = require('../../helpers/channelHelpers');
-const { getUserRecentSongsInDb } = require('../../helpers/userHelpers');
 const logger = require('../../utils/loggerUtils');
 const { getSongByVideoIdFromDb } = require('../../helpers/songHelpers');
+const { SONG_PATH } = require('../../config/constants');
 
 const router = express.Router();
 
-router.get('/song/:videoId', requireAuth, addFavoriteStatus, async (req, res) => {
+router.post('/ai/:channelId', optionalAuth, async (req, res) => {
+  logger.info(`[ROUTE] POST /api/songs/ai/${req.params.channelId}`);
+  try {
+    const channel = await getChannelsInDbById(req.params.channelId);
+    if (!channel) {
+      return sendResponse(res, { message: 'Channel not found' }, 404);
+    }
+
+    const excludeVideoIds = [
+      ...parseExcludeIds(req.body?.excludeIds),
+      ...parseExcludeIds(req.query.excludeIds),
+    ];
+    const count = req.body?.count ?? req.query.count;
+    const songs = await getFreshAISuggestions(channel, [...new Set(excludeVideoIds)], count);
+
+    logger.info(`[ROUTE] POST /api/songs/ai/${req.params.channelId} — AI-only songs: ${songs.length}`);
+    sendResponse(res, songs);
+  } catch (error) {
+    handleError(res, error, `/api/songs/ai/${req.params.channelId}`, error.statusCode || 500);
+  }
+});
+
+router.get('/song/:videoId', optionalAuth, loadFavoriteSongIds, async (req, res) => {
   const { videoId } = req.params;
-  const userId = req.user?.id;
   const userName = req.user?.name;
 
   logger.info(`[ROUTE] GET /api/song/${videoId} — User: ${userName}`);
@@ -31,18 +51,15 @@ router.get('/song/:videoId', requireAuth, addFavoriteStatus, async (req, res) =>
     logger.info(`[ROUTE] GET /api/song/${videoId} — Found song: ${song.title}`);
 
     // 3. Return the song
-    sendResponse(res, song);
+    sendResponse(res, withFavoriteStatus(song, res.locals.favoriteSongIds));
   } catch (error) {
     handleError(res, error, `/api/song/${videoId}`);
   }
 });
 
-router.get('/:channelId', requireAuth, addFavoriteStatus, async (req, res) => {
+router.get('/:channelId', optionalAuth, loadFavoriteSongIds, async (req, res) => {
   const { source } = req.query;
-  const entity = req.baseUrl.split('/')[2];
-
-
-  const userId = req.user?.id;
+  const entity = SONG_PATH;
   const userName = req.user?.name;
 
   logger.info(`[ROUTE] GET /api/songs/${req.params.channelId} — Source: ${source} — User: ${userName}`);
@@ -54,10 +71,7 @@ router.get('/:channelId', requireAuth, addFavoriteStatus, async (req, res) => {
     }
 
     const excludeVideoIds = parseExcludeIds(req.query.excludeIds);
-    const userRecentVideoIds = userId ? await getUserRecentSongsInDb(req) : [];
-
-    // Combine exclude IDs uniquely
-    const allExcludeVideoIds = [...new Set([...(userRecentVideoIds || []), ...excludeVideoIds])];
+    const allExcludeVideoIds = [...new Set(excludeVideoIds)];
 
     // Get songs with exclusions
     let songs = await getSongsWithExclusions(channel, allExcludeVideoIds, source, entity);
@@ -70,16 +84,15 @@ router.get('/:channelId', requireAuth, addFavoriteStatus, async (req, res) => {
       channel,
       allExcludeVideoIds,
       source,
-      userId,
       entity
     );
 
     logger.info(`[ROUTE] GET /api/songs/${req.params.channelId} — Returning ${updatedSongs.length} songs for channel ${channel.name}`);
     logger.info(`[ROUTE] GET /api/songs/${req.params.channelId} — AI Suggestions added: ${aiSuggestionsAdded}`);
 
-    sendResponse(res, updatedSongs);
+    sendResponse(res, withFavoriteStatus(updatedSongs, res.locals.favoriteSongIds));
   } catch (error) {
-    handleError(res, error, `/api/songs/${req.params.channelId}`);
+    handleError(res, error, `/api/songs/${req.params.channelId}`, error.statusCode || 500);
   }
 });
 

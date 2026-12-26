@@ -1,7 +1,5 @@
-import { useEffect } from 'react';
-
 /**
- * Handles song-related actions, like syncing songId to URL
+ * Handles song URL helpers for explicit shared/deep links.
  */
 export default function useSongHandlers(currentSong) {
   
@@ -19,13 +17,6 @@ export default function useSongHandlers(currentSong) {
     const params = new URLSearchParams(window.location.search);
     return params.get('songId');
   };
-
-  // Sync URL whenever currentSong changes
-useEffect(() => {
-  if (currentSong?.videoId) {
-    setSongInURL(currentSong);
-  }
-}, [currentSong]);
 
   return { setSongInURL, getSongFromURL };
 }

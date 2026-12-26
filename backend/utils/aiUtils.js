@@ -1,5 +1,4 @@
 const {
-  MAX_RETRIES,
   MINIMUM_SONG_COUNT,
   DEFAULT_SONG_COUNT,
   SONG_PATH,
@@ -7,11 +6,13 @@ const {
   INITIAL_SONG_COUNT,
   RECOMMENDATION_PROMPT_TEMPLATE
 } = require('../config/constants');
-const { upsertSuggestionSong, selectSongsFromHistory, shuffle } = require('./songUtils');
+const { upsertSuggestionSong, rankSongsGlobally, shuffle } = require('./songUtils');
 const { normalizeBaseFields } = require('./channelUtils.js');
 const { getYouTubeVideoDetails } = require('./youtubeUtils');
 const { getAIRecommendationsGemini } = require('../helpers/aiHelpers');
 const logger = require('./loggerUtils');
+
+const AI_CANDIDATE_BUFFER = 2;
 
 
 const addAISuggestionsIfNeeded = async (
@@ -19,158 +20,155 @@ const addAISuggestionsIfNeeded = async (
   channel,
   excludeIds,
   source = null,
-  userId = null,
   entity = null,
 ) => {
-  
-  /* Rule III.2.d */
-  let minimum_song_count = MINIMUM_SONG_COUNT;
-  /* Rule II.2.f, Rule III.2.e */
-  let maximum_song_count = (source === INITIAL_LOAD) ? INITIAL_SONG_COUNT : DEFAULT_SONG_COUNT;
-  
-  songs = songs?.slice(0, maximum_song_count);
-  
+  const maximumSongCount = source === INITIAL_LOAD ? INITIAL_SONG_COUNT : DEFAULT_SONG_COUNT;
+  songs = (songs || []).slice(0, maximumSongCount);
+
+  if (entity === SONG_PATH) {
+    const ranked = rankSongsGlobally(songs, maximumSongCount);
+    songs = ranked.songs;
+  }
+
   // If the request is not for songs (/songs) for a particular channel (e.g. /search) OR it's an initial load,
   // and we already have enough songs, skip AI suggestions and return early.
   if ((entity !== SONG_PATH || source === INITIAL_LOAD) && songs.length >= MINIMUM_SONG_COUNT) {
-    // Rule II.1.d, Rule III.1.d
-    songs = songs.slice(0, INITIAL_SONG_COUNT)
+    songs = songs.slice(0, INITIAL_SONG_COUNT);
     return { songs, aiSuggestionsAdded: false };
   }
-  
-  let aiSuggestions = [];
-  let aiSuggestionsNeeded = maximum_song_count - songs.length;
-  
-  try {
-    if (entity === SONG_PATH && userId) {
-      const { songs: selectedSongs, remainingToFill } = await selectSongsFromHistory( songs, userId, excludeIds );
 
-      if (selectedSongs?.length) {
-        songs = [...songs, ...selectedSongs];
-      }
-      // Rule II.2.b, Rule II.2.c
-      aiSuggestionsNeeded = remainingToFill;
-      /* Rule II.2.e */ 
-      minimum_song_count = aiSuggestionsNeeded;
-      maximum_song_count = aiSuggestionsNeeded;
-    }
-    
-    // Rule II.1.c, Rule III.1.c, Rule II.2.d, Rule III.2.c
-    if (aiSuggestionsNeeded > 0) {
-      aiSuggestions = await getUniqueAISuggestions(
-        channel,
-        excludeIds,
-        songs,
-        source,
-        minimum_song_count,  // Minimum number of songs required
-        maximum_song_count   // Maximum number of songs required
-      );
-      logger.debug('[addAISuggestionsIfNeeded] AI suggestions:', aiSuggestions);
-      
-      const { baseGenres, baseLangs } = normalizeBaseFields(channel);
-      
-      // Save new Songs to DB
-      const newSongs = await Promise.all(
-        aiSuggestions.map((sugg) =>
-          upsertSuggestionSong(sugg, baseGenres, baseLangs)
-      )
-    ).then(results => results.filter(Boolean));
-    
-    // Merge the songs from DB and existing list
-    let updatedSongs = [...shuffle(songs), ...shuffle(newSongs)].map(
-      (song) => song.toObject?.() || { ...song }
-    );
-    
-    return {
-      songs: updatedSongs,
-      aiSuggestionsAdded: newSongs.length > 0,
-    };
+  const songsNeeded = Math.max(0, maximumSongCount - songs.length);
+  if (songsNeeded === 0) {
+    return { songs: shuffle(songs), aiSuggestionsAdded: false };
   }
+
+  const aiSuggestions = await getUniqueAISuggestions(
+    channel,
+    excludeIds,
+    songs,
+    songsNeeded
+  );
+  const { baseGenres, baseLangs } = normalizeBaseFields(channel);
+  const newSongs = await Promise.all(
+    aiSuggestions.map((suggestion) =>
+      upsertSuggestionSong(suggestion, baseGenres, baseLangs)
+    )
+  );
+
+  const updatedSongs = [...shuffle(songs), ...shuffle(newSongs)].map(
+    (song) => song.toObject?.() || { ...song }
+  );
+
   return {
-    songs: shuffle(songs),
-    aiSuggestionsAdded: false,
+    songs: updatedSongs,
+    aiSuggestionsAdded: newSongs.length > 0,
   };
-} catch (err) {
-  logger.error('Error in addAISuggestionsIfNeeded:', err);
-  return {
-    songs: shuffle(songs),
-    aiSuggestionsAdded: false,
-  };
-}
 };
 
 
 /**
-* Get AI suggestions with duplicate check and retry logic.
+* Get one AI candidate batch, resolve videos, then filter duplicates.
 */
-async function getUniqueAISuggestions(channel, excludeIds, baseSongs, source, minimum_song_count = MINIMUM_SONG_COUNT, maximum_song_count = DEFAULT_SONG_COUNT) {
-  let allSuggestions = [];
-  let attempts = 0;
-  
-  try {
-    while (allSuggestions.length < minimum_song_count && attempts < MAX_RETRIES) {
-      logger.info(`[getUniqueAISuggestions] Fething Unique AI suggestions, attempt: ${attempts+1}. Current Song count: ${allSuggestions.length}`);
-      let newSuggestionsCount = maximum_song_count * 2;
-      // For initial search songs, maximum_song_count should not be double.
-      if(channel.name === "" && source == INITIAL_LOAD)
-        newSuggestionsCount = maximum_song_count;
-      const newSuggestions = await getAISuggestions(channel, newSuggestionsCount); // Request double the required maximum_song_count
-      const filtered = filterAISuggestions(newSuggestions, excludeIds, baseSongs);
-      allSuggestions = [...new Set([...allSuggestions, ...filtered])]; // Merge and dedupe
-      attempts++;
-    }
-    return allSuggestions.slice(0, maximum_song_count);
-  } catch (err) {
-    logger.error('[getUniqueAISuggestions ERROR]', err);
-    return baseSongs;
-  }
+async function getUniqueAISuggestions(channel, excludeIds, baseSongs, maximumSongCount) {
+  if (maximumSongCount <= 0) return [];
+
+  const candidateCount = maximumSongCount + AI_CANDIDATE_BUFFER;
+  const suggestions = await getAISuggestions(channel, candidateCount, excludeIds, baseSongs);
+  return suggestions.slice(0, maximumSongCount);
 }
 
 /**
-* Filters out songs with videoIds in excludeIds or already in baseSongs.
+* Filters duplicate IDs and normalized artist/title pairs.
 */
 function filterAISuggestions(aiSuggestions, excludeIds, baseSongs) {
-  const baseIds = new Set(baseSongs.map(s => s.videoId));
-  return aiSuggestions.filter(s =>
-    !excludeIds.includes(s.videoId) && !baseIds.has(s.videoId)
-  );
+  const seenVideoIds = new Set(excludeIds);
+  const seenTracks = new Set(baseSongs.map(getTrackKey).filter(Boolean));
+
+  return (aiSuggestions || []).filter((song) => {
+    if (typeof song?.title !== 'string' || typeof song?.artist !== 'string') return false;
+    if (!song.title.trim() || !song.artist.trim()) return false;
+
+    const trackKey = getTrackKey(song);
+    if (trackKey && seenTracks.has(trackKey)) return false;
+    if (song.videoId && seenVideoIds.has(song.videoId)) return false;
+
+    if (trackKey) seenTracks.add(trackKey);
+    if (song.videoId) seenVideoIds.add(song.videoId);
+    return true;
+  });
 }
 
+const normalizeTrackPart = (value) => String(value || '')
+  .normalize('NFKD')
+  .replace(/\p{M}/gu, '')
+  .toLowerCase()
+  .replace(/[^\p{L}\p{N}]+/gu, ' ')
+  .trim();
+
+const getTrackKey = (song) => {
+  const title = normalizeTrackPart(song?.title);
+  const artist = normalizeTrackPart(song?.artist);
+  return title && artist ? `${artist}|${title}` : '';
+};
 
 //Get AI suggestions and fetch YouTube video details
-async function getAISuggestions(channel, song_count) {
-  try {
-    const recommendedSongs = await getAIRecommendations(channel, song_count);
-    if (recommendedSongs.length === 0) return [];
-    
-    const youtubeIds = await getYouTubeVideoDetails(recommendedSongs, channel);
-    logger.info( `[getAISuggestions] Fetched youtubeIds for ${recommendedSongs.length} songs`);
-    return youtubeIds;
-  } catch (err) {
-    logger.error('[getAISuggestions ERROR]', err);
-    return [];
-  }
+async function getAISuggestions(channel, song_count, excludeIds = [], baseSongs = []) {
+  const recommendedSongs = await getAIRecommendations(channel, song_count, baseSongs);
+  const uniqueCandidates = filterAISuggestions(recommendedSongs, [], baseSongs);
+  const youtubeSongs = await getYouTubeVideoDetails(uniqueCandidates);
+  const uniqueYoutubeSongs = filterAISuggestions(youtubeSongs, excludeIds, baseSongs);
+  logger.info(`[getAISuggestions] Resolved YouTube videos: ${uniqueYoutubeSongs.length}`);
+  return uniqueYoutubeSongs;
 }
 
 // AI Recommendation Part
-async function getAIRecommendations(channel, song_count) {  
-  try {
-    let recommendationPrompt = RECOMMENDATION_PROMPT_TEMPLATE
+async function getAIRecommendations(channel, song_count, baseSongs = []) {
+  const excludedTracks = [...new Set(
+    (baseSongs || [])
+      .map((song) => `${song.artist || ''} - ${song.title || ''}`.trim())
+      .filter(Boolean)
+  )].slice(0, 100).join(', ');
+  const recommendationPrompt = RECOMMENDATION_PROMPT_TEMPLATE
     .replace('{{SONG_COUNT}}', song_count)
-    .replace('{{LANGUAGE}}', channel.language.toUpperCase())
+    .replace('{{LANGUAGE}}', (Array.isArray(channel.language) ? channel.language : [channel.language]).join(', ').toUpperCase())
     .replace('{{DESCRIPTION}}', channel.description)
-    .replace('{{GENRES}}', channel.genre.join(', '));
-    
-    //If search query
-    if(channel.name === "")
-      recommendationPrompt += "Search query: " + channel.description + " only";
-    
-    const recommendedSongs = await getAIRecommendationsGemini(recommendationPrompt, channel.name);
-    return recommendedSongs;
-  } catch (err) {
-    logger.error('[getAIRecommendations ERROR]', err);
-    return [];
-  }
+    .replace('{{GENRES}}', (Array.isArray(channel.genre) ? channel.genre : [channel.genre]).join(', '))
+    .replace('{{EXCLUDED_TRACKS}}', excludedTracks || 'None')
+    .replace('{{SEARCH_QUERY}}', channel.name === '' ? channel.description : 'None');
+
+  return getAIRecommendationsGemini(recommendationPrompt, channel.name);
 }
 
-module.exports = { addAISuggestionsIfNeeded };
+const getFreshAISuggestions = async (channel, excludeIds = [], count = DEFAULT_SONG_COUNT) => {
+  const requestedCount = Number(count);
+  if (!Number.isInteger(requestedCount) || requestedCount < 1 || requestedCount > 50) {
+    const error = new Error('count must be an integer between 1 and 50');
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const suggestions = await getUniqueAISuggestions(
+    channel,
+    excludeIds,
+    [],
+    requestedCount
+  );
+
+  const { baseGenres, baseLangs } = normalizeBaseFields(channel);
+  const savedSongs = await Promise.all(
+    suggestions.map((suggestion) => upsertSuggestionSong(suggestion, baseGenres, baseLangs))
+  );
+
+  const seenVideoIds = new Set();
+  return savedSongs
+    .filter(Boolean)
+    .map((song) => song.toObject?.() || { ...song })
+    .filter((song) => {
+      if (seenVideoIds.has(song.videoId)) return false;
+      seenVideoIds.add(song.videoId);
+      return !excludeIds.includes(song.videoId);
+    })
+    .slice(0, requestedCount);
+};
+
+module.exports = { addAISuggestionsIfNeeded, getFreshAISuggestions, filterAISuggestions };

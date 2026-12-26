@@ -36,7 +36,6 @@ const [isLoading, setIsLoading] = useState(false);
 const [isFetchingSongs, setIsFetchingSongs] = useState(false);
 const [playerReady, setPlayerReady] = useState(false);
 const [userInteracted, setUserInteracted] = useState(false);
-const [isInitialLoad, setIsInitialLoad] = useState(true);
 const [currentTime, setCurrentTime] = useState(0);
 const [duration, setDuration] = useState(0);
 const [isFullscreen, setIsFullscreen] = useState(false);
@@ -58,21 +57,52 @@ user, showAuthModal, setShowAuthModal, isAuthChecked,
 allowGuestAccess, handleAuthSuccess, handleLogout, handleGuestAccess
 } = useAuth();
 
-const { searchQuery, isSearchMode, handleSearch, clearSearch, getSearchFromURL } = useSearch(
-setUserInteracted, setBackendError, setIsPlaying, setCurrentSong, setNextSong, setQueue, setIsLoading, setCurrentSelection
-);
+const { searchQuery, isSearchMode, handleSearch, clearSearch, getSearchFromURL } = useSearch({
+  setUserInteracted,
+  setBackendError,
+  setIsPlaying,
+  setCurrentSong,
+  setNextSong,
+  setQueue,
+  setIsLoading,
+  setCurrentSelection,
+});
 
-const { fetchSongsForChannel, fetchMoreSongs } = useSongQueue(
-currentSelection, currentSong, setCurrentSong, nextSong, setNextSong, queue, setQueue, isFetchingSongs, setIsFetchingSongs, history, searchQuery
-);
+const { fetchSongsForChannel, fetchMoreSongs } = useSongQueue({
+  currentSelection,
+  currentSong,
+  setCurrentSong,
+  setIsPlaying,
+  nextSong,
+  setNextSong,
+  queue,
+  setQueue,
+  setIsFetchingSongs,
+  setBackendError,
+  history,
+  searchQuery,
+});
 
 const {
 handleSeek, handlePreviousSong, handleNextSong, handleLaterSong,
 togglePlayPause, handlePlayerReady, handlePlayerStateChange, handlePlayerError
-} = usePlayerHandlers(
-playerRef, isPlaying, setIsPlaying, currentSong, setCurrentSong, nextSong, setNextSong, queue, setQueue, fetchMoreSongs, history, setHistory,
-setCurrentTime, setPlayerReady, isInitialLoad, setIsInitialLoad, setShowInfo
-);
+} = usePlayerHandlers({
+  playerRef,
+  isPlaying,
+  setIsPlaying,
+  currentSong,
+  setCurrentSong,
+  nextSong,
+  setNextSong,
+  queue,
+  setQueue,
+  fetchMoreSongs,
+  history,
+  setHistory,
+  setCurrentTime,
+  setPlayerReady,
+  setShowInfo,
+});
 
 const { setPlayerTemporarilyFrozen  } = usePlayerEffects({
 currentSong, setShowInfo, infoTimeoutRef, currentTime, setCurrentTime,
@@ -80,11 +110,21 @@ duration, setDuration, playerRef, setShowUI, uiTimeoutRef, setPlayerReady,
 playerReady, isPlaying, playPauseRef, 
 });
 
-const { setChannelNameInURL, selectChannel } = useChannelHandlers(
-setUserInteracted, setBackendError, setIsPlaying, setCurrentSong, setNextSong, setQueue,
-setHistory, setIsLoading, setIsFetchingSongs, setCurrentSelection, fetchChannelById, fetchSongsForChannel,
-currentSelection, channels
-);
+const { setChannelNameInURL, selectChannel } = useChannelHandlers({
+  setUserInteracted,
+  setBackendError,
+  setIsPlaying,
+  setCurrentSong,
+  setNextSong,
+  setQueue,
+  setHistory,
+  setIsLoading,
+  setIsFetchingSongs,
+  setCurrentSelection,
+  fetchChannelById,
+  fetchSongsForChannel,
+  channels,
+});
 
 const { toggleFullscreen } = useFullscreen(isFullscreen, setIsFullscreen, fullscreenRef);
 
@@ -112,10 +152,6 @@ setIsLoading, setIsFetchingSongs, setCurrentSelection
 
 
 const { loadInitialData } = useInitialLoad({
-  isAuthChecked,
-  allowGuestAccess,
-  currentSelection,
-  isLoading,
   setChannels,
   setAlbums,
   getSearchFromURL,
@@ -134,15 +170,14 @@ const { loadInitialData } = useInitialLoad({
 
 
 const { playFavorites } = useFavoritesHandlers(getFavorites, {
-setCurrentSelection, setCurrentSong, setNextSong, setQueue, setUserInteracted, setIsLoading
+setCurrentSelection, setIsPlaying, setCurrentSong, setNextSong, setQueue, setUserInteracted, setIsLoading
 });
 
 useEffect(() => {
 if (isAuthChecked && (user || allowGuestAccess)) {
 loadInitialData();
 }
-// eslint-disable-next-line react-hooks/exhaustive-deps
-}, [user, isAuthChecked, allowGuestAccess]);
+}, [user, isAuthChecked, allowGuestAccess, loadInitialData]);
 
 
 if (!isAuthChecked) return <div className="full-center-screen"><Spinner /></div>;

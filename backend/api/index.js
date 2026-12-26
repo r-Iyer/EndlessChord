@@ -40,10 +40,14 @@ const logger = require('../utils/loggerUtils');
     app.use('/api/favorites', favorites);
     app.use('/api/albums', albums);
 
-    // Global error handler (optional)
     app.use((err, req, res, next) => {
-      logger.error('[GLOBAL ERROR]', err);
-      res.status(500).json({ message: 'Internal server error' });
+      if (res.headersSent) return next(err);
+
+      const statusCode = Number.isInteger(err.statusCode) ? err.statusCode : 500;
+      logger.error(`[ERROR] ${req.method} ${req.originalUrl}:`, err);
+      res.status(statusCode).json({
+        message: statusCode < 500 ? err.message : 'Internal server error',
+      });
     });
 
     // Start server

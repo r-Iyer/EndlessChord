@@ -10,59 +10,23 @@ import { INITIAL, REFRESH } from '../constants/constants';
 * Hook to manage the song queue, including fetching new songs from either
 * a channel or a search query, while ensuring no duplicates and respecting
 * the current playback history.
-*
-* @param {Object|null} setCurrentSelection
-*   The currently selected object. Expected to have an `_id` property.
-*
-* @param {Object|null} currentSong
-*   The currently playing song object. Expected to have a `videoId` property.
-*
-* @param {Function} setCurrentSong
-*   Setter to update the currentSong.
-*
-* @param {Object|null} nextSong
-*   The next song in the queue. Expected to have a `videoId` property.
-*
-* @param {Function} setNextSong
-*   Setter to update the nextSong.
-*
-* @param {Array<Object>} queue
-*   Array of upcoming song objects (each with a `videoId`).
-*
-* @param {Function} setQueue
-*   Setter to update the queue array.
-*
-* @param {boolean} isFetchingSongs
-*   True if a fetch operation is currently in progress.
-*
-* @param {Function} setIsFetchingSongs
-*   Setter to toggle the isFetchingSongs flag.
-*
-* @param {Array<Object>} history
-*   Array of previously played song objects (each with a `videoId`).
-*
-* @param {string} searchQuery
-*   Current search query string (if in search mode). If nonempty, songs
-*   are fetched via searchService rather than channel.
-*
-* @returns {Object}
-*   - fetchSongs: Async function to fetch songs (options: channelId, setAsCurrent, appendToQueue, initial).
-*   - fetchSongsForChannel: Function to fetch songs for a specific channel (initial load).
-*   - fetchMoreSongs: Function to fetch or append more songs to the queue.
+* @param {Object} options - Current selection, playback state, setters, and search query.
+* @returns {{ fetchSongs: Function, fetchSongsForChannel: Function, fetchMoreSongs: Function }}
 */
-export default function useSongQueue(
+export default function useSongQueue({
   currentSelection,
   currentSong,
   setCurrentSong,
+  setIsPlaying,
   nextSong,
   setNextSong,
   queue,
   setQueue,
-  isFetchingSongs,
   setIsFetchingSongs,
+  setBackendError,
   history,
-  searchQuery
-) {
+  searchQuery,
+}) {
   // Refs to always grab latest values inside async callbacks
   const nextSongRef = useRef(nextSong);
   const queueRef = useRef(queue);
@@ -176,6 +140,7 @@ export default function useSongQueue(
           
           if (validData.length > 0) {
             if (setAsCurrent) {
+              setIsPlaying(false);
               setCurrentSong(validData[0]);
               setNextSong(validData[1] || null);
               setQueue(validData.slice(2));
@@ -200,13 +165,16 @@ export default function useSongQueue(
           return validData;
         } catch (error) {
           console.error('Error in fetchSongs:', error);
+          if (error?.name !== 'CanceledError' && error?.name !== 'AbortError') {
+            setBackendError(true);
+          }
           return [];
         } finally {
           ongoingFetchRef.current = false;
           setIsFetchingSongs(false);
         }
       },
-      [currentSelection?.channel?._id, currentSong?.videoId, history, setCurrentSong, setNextSong, setQueue, setIsFetchingSongs]
+      [currentSelection?.channel?._id, currentSong?.videoId, history, setCurrentSong, setIsPlaying, setNextSong, setQueue, setIsFetchingSongs, setBackendError]
     );
     
     const fetchSongsForChannel = useCallback(

@@ -58,6 +58,21 @@ body {
 }
 
 @media (max-width: 768px) {
+  body {
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+
+  .app-container {
+    min-height: 100vh;
+    min-height: 100dvh;
+  }
+
+  .main-container {
+    flex: 1 0 auto;
+    min-height: 0;
+  }
+
   .control-button {
     padding: 3px;
   }

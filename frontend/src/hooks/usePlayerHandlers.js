@@ -3,76 +3,10 @@ import { MINIMUM_QUEUE_SIZE } from '../constants/constants';
 import { api } from '../services/apiService';
 
 /**
- * Custom hook to manage player controls (seek, next, previous, etc.) and side effects like updating play counts.
- *
- * @param {Object} playerRef
- *   Ref object pointing to the player instance. The player must expose:
- *     - playVideo()
- *     - pauseVideo()
- *     - seekTo(timeInSeconds, allowSeekAhead)
- *     - getCurrentTime()
- *     - getDuration()
- *
- * @param {boolean} isPlaying
- *   Current playback state. True if the player is currently playing.
- *
- * @param {Function} setIsPlaying
- *   Setter to update the isPlaying state.
- *
- * @param {Object|null} currentSong
- *   The currently playing song object. Expected to have an `_id` property.
- *
- * @param {Function} setCurrentSong
- *   Setter to update the currentSong.
- *
- * @param {Object|null} nextSong
- *   The next song in the queue. Expected to have an `_id` property.
- *
- * @param {Function} setNextSong
- *   Setter to update the nextSong.
- *
- * @param {Array<Object>} queue
- *   Array of song objects representing the upcoming queue.
- *
- * @param {Function} setQueue
- *   Setter to update the queue array.
- *
- * @param {Function} fetchMoreSongs
- *   Async function to fetch additional songs when queue size is low.
- *   Optionally takes a boolean flag to force-fetch immediately.
- *
- * @param {Array<Object>} history
- *   Array of previously played songs.
- *
- * @param {Function} setHistory
- *   Setter to update the history array.
- *
- * @param {Function} setCurrentTime
- *   Setter to update the current playback time (in seconds).
- *
- * @param {Function} setPlayerReady
- *   Setter to mark the player as "ready" (e.g., after initial buffering).
- *
- * @param {boolean} isInitialLoad
- *   True if this is the first time the player is initializing (used to prevent autoplay).
- *
- * @param {Function} setIsInitialLoad
- *   Setter to clear the initial load flag once the player is ready.
- *
- * @param {Function} setShowInfo
- *   Setter to show or hide the on-screen song info (e.g., title/artist overlay).
- *
- * @returns {Object} An object containing the following callbacks:
- *   - handleSeek(timeInSeconds): Seeks to a specific time in the current song.
- *   - handlePreviousSong(): Skips to the previous song in history (or restarts current if no history).
- *   - handleNextSong(): Skips to the next song in the queue; fetches more if queue is low.
- *   - handleLaterSong(): Moves the current and next song to history, then promotes the next from queue.
- *   - togglePlayPause(): Pauses or resumes playback.
- *   - handlePlayerReady(event): Called when the player signals it's ready; manages autoplay/prevention.
- *   - handlePlayerStateChange(event): Reacts to YouTube player state changes (PLAYING, PAUSED, ENDED).
- *   - handlePlayerError(error): Called on player errors; logs and advances to next song.
+ * Coordinates player controls and reports playback actions to the backend.
+ * @param {Object} options - Player instance, playback state, and queue callbacks.
  */
-export default function usePlayerHandlers(
+export default function usePlayerHandlers({
   playerRef,
   isPlaying,
   setIsPlaying,
@@ -87,28 +21,12 @@ export default function usePlayerHandlers(
   setHistory,
   setCurrentTime,
   setPlayerReady,
-  isInitialLoad,
-  setIsInitialLoad,
-  setShowInfo
-) {
-  /**
-   * Called when the player instance is first ready.
-   * - Stores the player instance in playerRef.
-   * - If this is the initial load, prevents autoplay and resets the flag.
-   * - Otherwise, starts playback immediately.
-   */
+  setShowInfo,
+}) {
   const handlePlayerReady = (event) => {
     playerRef.current = event.target;
     setPlayerReady(true);
-
-    if (isInitialLoad) {
-      console.log('Autoplay was prevented. User interaction required.');
-      setIsPlaying(false);
-      setIsInitialLoad(false);
-    } else {
-      event.target.playVideo();
-      setIsPlaying(true);
-    }
+    event.target.playVideo();
   };
 
   /**
@@ -122,18 +40,15 @@ export default function usePlayerHandlers(
     [playerRef]
   );
 
-  /**
-   * Sends a POST request to update the play count for the given song ID.
-   * Any errors are caught and logged to the console.
-   */
-  const updatePlayCount = useCallback(async (songId) => {
+  const recordSongAction = useCallback(async (songId, action) => {
     if (!songId) return;
     try {
-      api.post('/api/songs/played', {
+      await api.post('/api/songs/played', {
         songIds: [songId],
+        action,
       });
     } catch (error) {
-      console.error('Failed to update play count:', error);
+      console.error(`Failed to record ${action} action:`, error);
     }
   }, []);
 
@@ -143,9 +58,6 @@ export default function usePlayerHandlers(
    * - Else, do nothing.
    */
   const handlePreviousSong = useCallback(() => {
-    if (currentSong && currentSong._id) {
-      updatePlayCount(currentSong._id);
-    }
     setShowInfo(false);
 
     if (history.length > 0) {
@@ -154,24 +66,28 @@ export default function usePlayerHandlers(
       if (nextSong) setQueue((q) => [nextSong, ...q]);
       setNextSong(currentSong);
       setCurrentSong(prevSong);
+      setIsPlaying(false);
     } else if (playerRef.current?.seekTo) {
       playerRef.current.seekTo(0, true);
       setCurrentTime(0);
     }
-  }, [currentSong, setShowInfo, history, playerRef, updatePlayCount, setHistory, nextSong, setQueue, setNextSong, setCurrentSong, setCurrentTime]);
+  }, [currentSong, setShowInfo, history, playerRef, setHistory, nextSong, setQueue, setNextSong, setCurrentSong, setCurrentTime]);
 
   /**
    * Skip to the next song in the queue.
    * - If a nextSong exists, move currentSong to history, advance the queue, and fetch more if low.
    * - If no nextSong, force-fetch more songs from the API (true = immediate fetch).
    */
-  const handleNextSong = useCallback(() => {
-    if (currentSong?._id) updatePlayCount(currentSong._id);
+  const handleNextSong = useCallback((playedToEnd = false) => {
+    if (currentSong?._id) {
+      recordSongAction(currentSong._id, playedToEnd ? 'completed' : 'skipped');
+    }
 
     setShowInfo(false);
     if (nextSong) {
       setHistory((prev) => [...prev, currentSong]);
       setCurrentSong(nextSong);
+      setIsPlaying(false);
       const newNext = queue[0] || null;
       setNextSong(newNext);
       setQueue((q) => q.slice(1));
@@ -179,14 +95,14 @@ export default function usePlayerHandlers(
     } else {
       fetchMoreSongs(true);
     }
-  }, [currentSong, updatePlayCount, setShowInfo, nextSong, setHistory, setCurrentSong, queue, setNextSong, setQueue, fetchMoreSongs]);
+  }, [currentSong, recordSongAction, setShowInfo, nextSong, setHistory, setCurrentSong, queue, setNextSong, setQueue, fetchMoreSongs]);
 
   /**
    * Skip to a “later” song: move currentSong & nextSong to history,
    * then promote the next from `queue`. Ensures both are recorded.
    */
   const handleLaterSong = useCallback(() => {
-    if (currentSong?._id) updatePlayCount(currentSong._id);
+    if (currentSong?._id) recordSongAction(currentSong._id, 'skipped');
 
     if (queue.length >= 1) {
       setHistory((prev) => {
@@ -198,6 +114,7 @@ export default function usePlayerHandlers(
 
       const [laterSong, ...remaining] = queue;
       setCurrentSong(laterSong);
+      setIsPlaying(false);
       const newNext = remaining[0] || null;
       setNextSong(newNext);
       setQueue(remaining.slice(1));
@@ -214,18 +131,16 @@ export default function usePlayerHandlers(
     setNextSong,
     setQueue,
     fetchMoreSongs,
-    updatePlayCount,
+    recordSongAction,
   ]);
 
   /**
-   * Toggle between play and pause. If playing, pause. If paused, play.
-   * Updates the `isPlaying` state accordingly.
+   * Request play or pause; the YouTube state event updates the UI state.
    */
   const togglePlayPause = useCallback(() => {
     if (!playerRef.current) return;
     isPlaying ? playerRef.current?.pauseVideo() : playerRef.current?.playVideo();
-    setIsPlaying(!isPlaying);
-  }, [playerRef, isPlaying, setIsPlaying]);
+  }, [playerRef, isPlaying]);
 
   /**
    * Handle YouTube player state changes:
@@ -245,7 +160,8 @@ export default function usePlayerHandlers(
           setIsPlaying(false);
           break;
         case window.YT.PlayerState.ENDED:
-          handleNextSong();
+          setIsPlaying(false);
+          handleNextSong(true);
           break;
         default:
           break;

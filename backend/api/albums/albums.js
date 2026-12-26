@@ -1,5 +1,5 @@
 const express = require('express');
-const { requireAuth } = require('../../utils/authUtils');
+const { requireUser } = require('../../utils/authUtils');
 const { handleError, sendResponse } = require('../../utils/handlerUtils');
 const logger = require('../../utils/loggerUtils');
 const {
@@ -18,7 +18,7 @@ const router = express.Router();
 /**
  * GET /api/albums
  */
-router.get('/', requireAuth, async (req, res) => {
+router.get('/', requireUser, async (req, res) => {
   try {
     const albums = await getAlbumsByUser(req.user.id);
     sendResponse(res, { albums });
@@ -30,7 +30,7 @@ router.get('/', requireAuth, async (req, res) => {
 /**
  * GET /api/albums/:albumId/songs
  */
-router.get('/:albumId/songs', requireAuth, async (req, res) => {
+router.get('/:albumId/songs', requireUser, async (req, res) => {
   try {
     const album = await getAlbumByIdAndUser(req.params.albumId, req.user.id);
     if (!album) return sendResponse(res, { message: 'Album not found.' }, 404);
@@ -49,7 +49,7 @@ router.get('/:albumId/songs', requireAuth, async (req, res) => {
 /**
  * POST /api/albums
  */
-router.post('/', requireAuth, async (req, res) => {
+router.post('/', requireUser, async (req, res) => {
   try {
     const { name, description, songIds } = req.body;
     if (!name) return sendResponse(res, { message: 'Album name is required.' }, 400);
@@ -64,7 +64,7 @@ router.post('/', requireAuth, async (req, res) => {
 /**
  * PATCH /api/albums/:albumId/rename
  */
-router.patch('/:albumId/rename', requireAuth, async (req, res) => {
+router.patch('/:albumId/rename', requireUser, async (req, res) => {
   try {
     const { name } = req.body;
     if (!name) return sendResponse(res, { message: 'New album name is required.' }, 400);
@@ -81,7 +81,7 @@ router.patch('/:albumId/rename', requireAuth, async (req, res) => {
 /**
  * PATCH /api/albums/:albumId/add-song
  */
-router.patch('/:albumId/add-song', requireAuth, async (req, res) => {
+router.patch('/:albumId/add-song', requireUser, async (req, res) => {
   try {
     const { songId } = req.body;
     if (!songId) return sendResponse(res, { message: 'songId is required.' }, 400);
@@ -98,7 +98,7 @@ router.patch('/:albumId/add-song', requireAuth, async (req, res) => {
 /**
  * DELETE /api/albums/:albumId/songs/:songId
  */
-router.delete('/:albumId/songs/:songId', requireAuth, async (req, res) => {
+router.delete('/:albumId/songs/:songId', requireUser, async (req, res) => {
   try {
     const album = await removeSongFromAlbum(req.params.albumId, req.user.id, req.params.songId);
     if (!album) return sendResponse(res, { message: 'Album not found or song not removed.' }, 404);
@@ -112,7 +112,7 @@ router.delete('/:albumId/songs/:songId', requireAuth, async (req, res) => {
 /**
  * DELETE /api/albums/:albumId
  */
-router.delete('/:albumId', requireAuth, async (req, res) => {
+router.delete('/:albumId', requireUser, async (req, res) => {
   try {
     const result = await deleteAlbumByIdAndUser(req.params.albumId, req.user.id);
     if (!result) return sendResponse(res, { message: 'Album not found.' }, 404);

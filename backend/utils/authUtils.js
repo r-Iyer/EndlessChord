@@ -18,39 +18,26 @@ const generateToken = (user) => {
   );
 };
 
-// Middleware to verify JWT token (optional authentication)
-const requireAuth = (req, res, next) => {
-  try {
-    const authHeader = req.headers['authorization'];
-    const token = authHeader && authHeader.split(' ')[1]; // Bearer TOKEN
-    const isGuest = req.headers['x-guest-mode'] === 'true';
+const optionalAuth = (req, res, next) => {
+  req.user = null;
+  if (req.headers['x-guest-mode'] === 'true') return next();
 
-    // Allow guest mode
-    if (isGuest) {
-      req.user = 'guest';
-      return next();
-    }
+  const [scheme, token] = (req.headers.authorization || '').split(' ');
+  if (scheme?.toLowerCase() !== 'bearer' || !token) return next();
 
-    // If no token, continue as unauthenticated
-    if (!token) {
-      req.user = null;
-      return next();
-    }
-
-    // Verify token if present
-    jwt.verify(token, JWT_SECRET, (err, user) => {
-      if (err) {
-        req.user = null; // Invalid token, continue as unauthenticated
-      } else {
-        req.user = user;
-      }
-      next();
-    });
-  } catch (error) {
-    // In case something unexpected happens (e.g. malformed token format)
-    req.user = null;
+  jwt.verify(token, JWT_SECRET, (error, user) => {
+    if (!error) req.user = user;
     next();
-  }
+  });
 };
 
-module.exports = { generateToken, requireAuth };
+const requireUser = (req, res, next) => {
+  optionalAuth(req, res, () => {
+    if (!req.user?.id) {
+      return res.status(401).json({ message: 'Authentication required' });
+    }
+    next();
+  });
+};
+
+module.exports = { generateToken, optionalAuth, requireUser };
